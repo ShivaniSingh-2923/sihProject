@@ -1,0 +1,52 @@
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:4000/api';
+
+const request = async (path, options = {}) => {
+    const headers = { ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), ...options.headers };
+    const token = localStorage.getItem('safehaven_token');
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const response = await fetch(`${API_URL}${path}`, { ...options, headers });
+    if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.error || 'Something went wrong. Please try again.');
+    }
+    return response.status === 204 ? null : response.json();
+};
+
+const saveSession = (payload) => {
+    localStorage.setItem('safehaven_token', payload.token);
+    localStorage.setItem('safehaven_user', JSON.stringify(payload.user));
+    return payload;
+};
+
+export const signup = async (details) => saveSession(await request('/auth/signup', { method: 'POST', body: JSON.stringify(details) }));
+export const login = async (details) => saveSession(await request('/auth/login', { method: 'POST', body: JSON.stringify(details) }));
+export const getProfile = () => request('/profile');
+export const getVictimBaseline = () => request('/victim/baseline');
+export const submitVictimOnboarding = (answers) => request('/onboarding/victim', { method: 'POST', body: JSON.stringify({ answers }) });
+export const submitVictimCheckin = ({ answers, note }) => request('/victim/checkins', { method: 'POST', body: JSON.stringify({ answers, note }) });
+export const getVictimCheckins = () => request('/victim/checkins');
+export const getLatestVictimCheckin = () => request('/victim/checkins/latest');
+export const getVictimCheckinAnalysis = (checkinId) => request(`/victim/checkins/${checkinId}/analysis`);
+export const getVictimDdi = () => request('/victim/ddi');
+export const getLatestVictimDdi = () => request('/victim/ddi/latest');
+export const getVictimDdiTrend = () => request('/victim/ddi/trend');
+export const getVictimDdiHistory = () => request('/victim/ddi/history');
+export const getVictimJourney = () => request('/victim/journey');
+export const updateVictimJourneyStage = (stage) => request('/victim/journey/stage', { method: 'PUT', body: JSON.stringify({ stage }) });
+export const getVictimAttentionPriority = () => request('/victim/attention-priority');
+export const getVictimAttentionPriorityExplanation = () => request('/victim/attention-priority/explanation');
+export const getVictimAlerts = () => request('/victim/alerts');
+export const getVictimAlertRecommendation = (alertId) => request(`/victim/alerts/${alertId}/recommendation`);
+export const getVictimInterventions = () => request('/victim/interventions');
+export const createSupportAssignment = (victimUserId) => request('/support/assignments', { method: 'POST', body: JSON.stringify({ victim_user_id: victimUserId }) });
+export const getSupportCases = () => request('/support/cases');
+export const getSupportCase = (victimUserId) => request(`/support/cases/${victimUserId}`);
+export const getSupportRecommendation = (victimUserId, alertId) => request(`/support/cases/${victimUserId}/alerts/${alertId}/recommendation`);
+export const createSupportIntervention = (victimUserId, details) => request(`/support/cases/${victimUserId}/interventions`, { method: 'POST', body: JSON.stringify(details) });
+export const updateSupportIntervention = (interventionId, details) => request(`/support/interventions/${interventionId}`, { method: 'PUT', body: JSON.stringify(details) });
+export const submitDoctorDocument = (details) => request('/doctor/documents', { method: 'POST', body: details });
+export const logout = async () => {
+    await request('/auth/logout', { method: 'POST' }).catch(() => null);
+    localStorage.removeItem('safehaven_token');
+    localStorage.removeItem('safehaven_user');
+};
