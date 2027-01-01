@@ -21,6 +21,7 @@ import DoctorPendingPage from './pages/DoctorPendingPage.jsx';
 import DoctorHomePage from './pages/DoctorHomePage.jsx';
 import DoctorSessionsPage from './pages/DoctorSessionsPage.jsx';
 import DoctorResourcesPage from './pages/DoctorResourcesPage.jsx';
+import ResourceArticlePage from './pages/ResourceArticlePage.jsx';
 import AdminLoginPage from './pages/AdminLoginPage.jsx';
 import AdminVerificationPage from './pages/AdminVerificationPage.jsx';
 import { getProfile, login, logout, signup, submitDoctorDocument, submitVictimOnboarding } from './services/api.js';
@@ -192,6 +193,14 @@ const AppShell = () => {
                         </VictimLayout>
                     }
                 />
+                <Route
+                    path="/victim/resources/:resourceId"
+                    element={
+                        <VictimLayout currentPath={currentPath} onNavigate={navigateTo} anonymousId={anonymousId} onLogout={handleLogout}>
+                            <ResourceArticlePage audience="victim" />
+                        </VictimLayout>
+                    }
+                />
 
                 <Route
                     path="/victim/journal"
@@ -249,6 +258,14 @@ const AppShell = () => {
                     element={
                         <DoctorLayout currentPath={currentPath} onNavigate={navigateTo} doctorName={doctorName} isVerified={isVerified} verificationStatus={doctorVerificationStatus} onLogout={handleLogout}>
                             <DoctorResourcesPage />
+                        </DoctorLayout>
+                    }
+                />
+                <Route
+                    path="/doctor/resources/:resourceId"
+                    element={
+                        <DoctorLayout currentPath={currentPath} onNavigate={navigateTo} doctorName={doctorName} isVerified={isVerified} verificationStatus={doctorVerificationStatus} onLogout={handleLogout}>
+                            <ResourceArticlePage audience="doctor" />
                         </DoctorLayout>
                     }
                 />

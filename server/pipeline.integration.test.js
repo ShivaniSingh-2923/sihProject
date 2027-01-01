@@ -101,7 +101,7 @@ test.before(async () => {
 
   serverProcess = spawn('node', ['server/index.js'], {
     cwd: root,
-    env: { ...process.env, GROQ_API_KEY: '', PATH: `C:\\Program Files\\nodejs;${process.env.PATH || ''}`, PORT: String(port), DATA_DIR: temporaryDirectory, UPLOAD_DIR: path.join(temporaryDirectory, 'uploads') },
+    env: { ...process.env, GROQ_API_KEY: '', AUTH_LOGIN_RATE_LIMIT: '100', AUTH_SIGNUP_RATE_LIMIT: '100', PATH: `C:\\Program Files\\nodejs;${process.env.PATH || ''}`, PORT: String(port), DATA_DIR: temporaryDirectory, UPLOAD_DIR: path.join(temporaryDirectory, 'uploads') },
     stdio: ['ignore', 'pipe', 'pipe']
   });
   await waitForServer(serverProcess);
@@ -144,10 +144,12 @@ test('qualifying check-in creates an alert immediately and support can see it', 
   const doctor = await signup('DOCTOR', `verified-${Date.now()}`);
   const verifiedDatabase = new Database(databasePath);
   verifiedDatabase.prepare("UPDATE doctor_profiles SET verification_status = 'VERIFIED' WHERE user_id = ?").run(doctor.user.id);
+  verifiedDatabase.prepare(`
+    INSERT INTO support_assignments (victim_user_id, support_user_id, status, created_at, updated_at)
+    VALUES (?, ?, 'ACTIVE', datetime('now'), datetime('now'))
+  `).run(victim.user.id, doctor.user.id);
   verifiedDatabase.close();
   const doctorHeaders = { Authorization: `Bearer ${doctor.token}` };
-  const assignment = await request('/support/assignments', { method: 'POST', headers: { ...doctorHeaders, 'Content-Type': 'application/json' }, body: JSON.stringify({ victim_user_id: victim.user.id }) });
-  assert.equal(assignment.response.status, 201);
   const cases = await request('/support/cases', { headers: doctorHeaders });
   assert.equal(cases.response.status, 200);
   assert.equal(cases.body.cases[0].alerts.length, 1);
@@ -174,6 +176,8 @@ test('pending, unassigned, and non-doctor support access is denied', async () =>
   database.prepare("UPDATE doctor_profiles SET verification_status = 'VERIFIED' WHERE user_id = ?").run(verifiedDoctor.user.id);
   database.close();
   const headers = { Authorization: `Bearer ${verifiedDoctor.token}` };
+  const deniedSelfAssignment = await jsonRequest('/support/assignments', { victim_user_id: otherVictim.user.id }, verifiedDoctor.token);
+  assert.equal(deniedSelfAssignment.response.status, 403);
   const unassigned = await request(`/support/cases/${otherVictim.user.id}`, { headers });
   assert.equal(unassigned.response.status, 403);
 
@@ -315,7 +319,17 @@ test('only admins can review verification documents and decisions gate support a
 
   const approve = await jsonRequest(`/admin/verification-applications/${pendingDoctor.user.id}/review`, { status: 'VERIFIED', note: 'Credentials checked.' }, adminLogin.body.token);
   assert.equal(approve.response.status, 200);
-  const assignment = await jsonRequest('/support/assignments', { victim_user_id: victim.user.id }, pendingDoctor.token);
+  const deniedSelfAssignment = await jsonRequest('/support/assignments', { victim_user_id: victim.user.id }, pendingDoctor.token);
+  assert.equal(deniedSelfAssignment.response.status, 403);
+  const deniedAdminAssignment = await jsonRequest('/admin/support-assignments', {
+    support_user_id: pendingDoctor.user.id,
+    victim_user_id: victim.user.id
+  }, pendingDoctor.token);
+  assert.equal(deniedAdminAssignment.response.status, 403);
+  const assignment = await jsonRequest('/admin/support-assignments', {
+    support_user_id: pendingDoctor.user.id,
+    victim_user_id: victim.user.id
+  }, adminLogin.body.token);
   assert.equal(assignment.response.status, 201);
   const verifiedCases = await request('/support/cases', { headers: pendingHeaders });
   assert.equal(verifiedCases.response.status, 200);

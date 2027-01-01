@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react';
-import { createSupportAssignment, createSupportIntervention, getSupportCases } from '../services/api.js';
+import { createSupportIntervention, getSupportCases } from '../services/api.js';
 
 const SUPPORT_TYPES = ['COUNSELLOR_CONTACT', 'SUPPORT_CHECK_IN', 'CASE_STATUS_FOLLOW_UP', 'JOURNEY_SPECIFIC_SUPPORT', 'OTHER_SUPPORT'];
 
 const DoctorHomePage = () => {
     const [cases, setCases] = useState([]);
-    const [victimUserId, setVictimUserId] = useState('');
     const [selectedCase, setSelectedCase] = useState(null);
     const [supportType, setSupportType] = useState('SUPPORT_CHECK_IN');
     const [notes, setNotes] = useState('');
@@ -28,17 +27,6 @@ const DoctorHomePage = () => {
     useEffect(() => {
         loadCases();
     }, []);
-
-    const assignVictim = async () => {
-        setError('');
-        try {
-            await createSupportAssignment(Number(victimUserId));
-            setVictimUserId('');
-            await loadCases();
-        } catch (assignError) {
-            setError(assignError.message);
-        }
-    };
 
     const recordSupport = async () => {
         if (!selectedCase) return;
@@ -63,14 +51,7 @@ const DoctorHomePage = () => {
                 <p className="text-xs text-charcoal-muted mt-1">Review explicitly assigned cases and record human-provided support. No action is triggered automatically.</p>
             </div>
 
-            <section className="bg-sand-card p-6 rounded-card border border-sand-border shadow-soft">
-                <h3 className="font-fraunces text-xl font-bold text-charcoal">Add an assignment</h3>
-                <p className="text-xs text-charcoal-muted mt-1">Enter the victim account ID to create an explicit assignment for your support account.</p>
-                <div className="flex flex-col sm:flex-row gap-3 mt-4">
-                    <input value={victimUserId} onChange={(event) => setVictimUserId(event.target.value)} type="number" min="1" placeholder="Victim user ID" className="flex-1 bg-sand border border-sand-border rounded-input p-3 text-sm outline-none focus:border-terracotta" />
-                    <button type="button" onClick={assignVictim} className="bg-terracotta hover:bg-terracotta-hover text-white font-bold text-sm px-5 py-3 rounded-pill">Assign to me</button>
-                </div>
-            </section>
+            <p className="text-xs text-charcoal-muted">Cases are assigned by an administrator. Contact your administrator if an expected case is missing.</p>
 
             {error && <p className="text-sm text-terracotta font-bold" role="alert">{error}</p>}
             {isLoading ? <p className="text-sm text-charcoal-muted">Loading assigned cases...</p> : cases.length === 0 ? <p className="text-sm text-charcoal-muted">No cases are assigned to this support account.</p> : (

@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import express from 'express';
 import cors from 'cors';
 import multer from 'multer';
+import { createAuthRateLimiter } from './authRateLimit.js';
 import { db, now } from './db.js';
 import { validateAndStructureAnswers } from './questionnaire.js';
 import { CHECKIN_QUESTIONNAIRE_VERSION, validateAndStructureCheckin, validateCheckinNote } from './checkinQuestionnaire.js';
@@ -19,7 +20,7 @@ import { explainAttentionPriority } from './services/explainabilityEngine.js';
 import { buildAlert, ensureAlert, serializeAlert } from './services/alertEngine.js';
 import { createRecommendation } from './services/interventionRecommendationEngine.js';
 import { createIntervention, getIntervention, listInterventions, serializeIntervention, updateIntervention } from './services/interventionTrackingService.js';
-import { createSelfAssignment, getAssignedCases, getAssignment, isSupportUser, serializeAssignment } from './services/supportAccessService.js';
+import { createAdminAssignment, getAssignedCases, getAssignment, isSupportUser, serializeAssignment } from './services/supportAccessService.js';
 import { buildCrisisReply, removePhoneNumbers, suggestsImmediateRisk } from '../shared/saarthiSafety.js';
 import { assessIndirectRisk } from './services/saarthiRiskAssessment.js';
 
@@ -29,6 +30,15 @@ const app = express();
 const port = Number(process.env.PORT || 4000);
 const allowedOrigin = process.env.CLIENT_ORIGIN || 'http://localhost:5173';
 const uploadDirectory = path.resolve(process.env.UPLOAD_DIR || './data/uploads');
+const positiveInteger = (value, fallback) => /^\d+$/.test(String(value)) && Number(value) > 0 ? Number(value) : fallback;
+const loginRateLimiter = createAuthRateLimiter({
+  limit: positiveInteger(process.env.AUTH_LOGIN_RATE_LIMIT, 10),
+  message: 'Too many sign-in attempts. Please try again later.'
+});
+const signupRateLimiter = createAuthRateLimiter({
+  limit: positiveInteger(process.env.AUTH_SIGNUP_RATE_LIMIT, 5),
+  message: 'Too many account creation attempts. Please try again later.'
+});
 fs.mkdirSync(uploadDirectory, { recursive: true });
 
 app.use(cors({ origin: allowedOrigin }));
@@ -237,7 +247,7 @@ const requireAssignedSupport = (request, response, victimUserId) => {
   return assignment;
 };
 
-app.post('/api/auth/signup', async (request, response) => {
+app.post('/api/auth/signup', signupRateLimiter, async (request, response) => {
   const { email, password, role, display_name: displayName } = request.body || {};
   const normalizedRole = String(role || '').toUpperCase();
   if (!email || !password || !['VICTIM', 'DOCTOR'].includes(normalizedRole) || String(password).length < 8) {
@@ -265,7 +275,7 @@ app.post('/api/auth/signup', async (request, response) => {
   }
 });
 
-app.post('/api/auth/login', async (request, response) => {
+app.post('/api/auth/login', loginRateLimiter, async (request, response) => {
   const { email, password, role } = request.body || {};
   const user = db.prepare('SELECT * FROM users WHERE email = ? AND role = ?').get(String(email || '').trim(), String(role || '').toUpperCase());
   if (!user || !(await passwordMatches(String(password || ''), user.password_hash))) return response.status(401).json({ error: 'Invalid email, password, or role.' });
@@ -390,12 +400,18 @@ app.get('/api/victim/alerts/:alertId/recommendation', requireUser, roleGuard('VI
   if (!alert) return response.status(404).json({ error: 'Alert was not found.' });
   return response.json({ recommendation: createRecommendation(alert) });
 });
-app.post('/api/support/assignments', requireUser, verifiedSupportGuard, (request, response) => {
+app.post('/api/admin/support-assignments', requireUser, roleGuard('ADMIN'), (request, response) => {
   const victimUserId = Number(request.body?.victim_user_id);
-  if (!Number.isInteger(victimUserId) || victimUserId < 1) return response.status(400).json({ error: 'A valid victim_user_id is required.' });
-  const result = createSelfAssignment(db, request.user.id, victimUserId, now());
+  const supportUserId = Number(request.body?.support_user_id);
+  if (!Number.isInteger(victimUserId) || victimUserId < 1 || !Number.isInteger(supportUserId) || supportUserId < 1) {
+    return response.status(400).json({ error: 'Valid victim_user_id and support_user_id values are required.' });
+  }
+  const result = createAdminAssignment(db, supportUserId, victimUserId, now());
   if (result.error) return response.status(404).json({ error: result.error });
   return response.status(result.created ? 201 : 200).json({ assignment: serializeAssignment(result.assignment), created: result.created });
+});
+app.post('/api/support/assignments', requireUser, verifiedSupportGuard, (_request, response) => {
+  return response.status(403).json({ error: 'Support assignments must be created by an administrator.' });
 });
 app.get('/api/support/assignments', requireUser, verifiedSupportGuard, (request, response) => response.json({ assignments: getAssignedCases(db, request.user.id).map(serializeAssignment) }));
 app.get('/api/support/cases', requireUser, verifiedSupportGuard, (request, response) => {

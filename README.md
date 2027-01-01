@@ -31,7 +31,9 @@ npm run dev        # http://localhost:5173
 The API creates `data/safehaven.sqlite` on first start and stores uploaded
 credential files under `data/uploads/`. These paths are outside the public Vite
 assets. Set `PORT`, `CLIENT_ORIGIN`, `DATA_DIR`, or `UPLOAD_DIR` to change the
-defaults.
+defaults. Sign-in and signup are rate-limited per client IP to 10 and 5 attempts
+per 15 minutes respectively; `AUTH_LOGIN_RATE_LIMIT` and
+`AUTH_SIGNUP_RATE_LIMIT` can override those limits.
 
 ## Administrator bootstrap and verification
 
@@ -41,7 +43,9 @@ prompts for an email and password; alternatively, provide `ADMIN_EMAIL` and
 scrypt format used by account login. Bootstrap refuses to create another
 administrator if one already exists. Admins sign in at `/admin/login` to review
 pending professional applications and their documents. Public signup does not
-allow the ADMIN role.
+allow the ADMIN role. Support-case assignments must be created by an
+administrator through `POST /api/admin/support-assignments`; support personnel
+cannot assign themselves to victim accounts.
 
 ## Project structure
 

@@ -19,7 +19,14 @@ export const getAssignedCases = (database, supportUserId) => database.prepare(`
   ORDER BY a.updated_at DESC, a.id DESC
 `).all(supportUserId);
 
-export const createSelfAssignment = (database, supportUserId, victimUserId, timestamp) => {
+export const createAdminAssignment = (database, supportUserId, victimUserId, timestamp) => {
+  const supportUser = database.prepare(`
+    SELECT u.id
+    FROM users u
+    JOIN doctor_profiles dp ON dp.user_id = u.id
+    WHERE u.id = ? AND u.role = 'DOCTOR' AND u.is_active = 1 AND dp.verification_status = 'VERIFIED'
+  `).get(supportUserId);
+  if (!supportUser) return { error: 'Verified support personnel was not found.' };
   const victim = database.prepare("SELECT id FROM users WHERE id = ? AND role = 'VICTIM' AND is_active = 1").get(victimUserId);
   if (!victim) return { error: 'Victim was not found.' };
   const existing = database.prepare('SELECT * FROM support_assignments WHERE support_user_id = ? AND victim_user_id = ?').get(supportUserId, victimUserId);
