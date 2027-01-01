@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -53,23 +53,63 @@ const highAnswers = {
 const submitCheckin = (token, answers, note) => jsonRequest('/victim/checkins', { answers, note }, token);
 
 const waitForServer = (child) => new Promise((resolve, reject) => {
+  const onError = (error) => reject(error);
+  const onExit = (code, signal) => reject(new Error(`Server exited before becoming ready (code ${code}, signal ${signal}).`));
   const onData = (chunk) => {
     if (chunk.toString().includes(`http://localhost:${port}`)) {
       child.stdout.off('data', onData);
+      child.off('error', onError);
+      child.off('exit', onExit);
       resolve();
     }
   };
   child.stdout.on('data', onData);
-  child.once('error', reject);
+  child.once('error', onError);
+  child.once('exit', onExit);
 });
 
 test.before(async () => {
+  const legacyDatabase = new Database(databasePath);
+  legacyDatabase.exec(`
+    CREATE TABLE users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      password_hash TEXT NOT NULL,
+      role TEXT NOT NULL CHECK (role IN ('VICTIM', 'DOCTOR')),
+      display_name TEXT,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      onboarding_completed INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE sessions (
+      token_hash TEXT PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL
+    );
+  `);
+  legacyDatabase.prepare(`
+    INSERT INTO users (id, email, password_hash, role, created_at, updated_at)
+    VALUES (1, 'legacy-victim@example.com', 'legacy-hash', 'VICTIM', '2026-01-01', '2026-01-01')
+  `).run();
+  legacyDatabase.prepare(`
+    INSERT INTO sessions (token_hash, user_id, created_at, expires_at)
+    VALUES ('legacy-session', 1, '2026-01-01', '2099-01-01')
+  `).run();
+  legacyDatabase.close();
+
   serverProcess = spawn('node', ['server/index.js'], {
     cwd: root,
     env: { ...process.env, GROQ_API_KEY: '', PATH: `C:\\Program Files\\nodejs;${process.env.PATH || ''}`, PORT: String(port), DATA_DIR: temporaryDirectory, UPLOAD_DIR: path.join(temporaryDirectory, 'uploads') },
     stdio: ['ignore', 'pipe', 'pipe']
   });
   await waitForServer(serverProcess);
+  const migratedDatabase = new Database(databasePath);
+  assert.equal(migratedDatabase.prepare('SELECT role FROM users WHERE id = 1').get().role, 'VICTIM');
+  assert.equal(migratedDatabase.prepare('SELECT user_id FROM sessions WHERE token_hash = ?').get('legacy-session').user_id, 1);
+  assert.deepEqual(migratedDatabase.pragma('foreign_key_check'), []);
+  migratedDatabase.close();
 });
 
 test.after(async () => {
@@ -204,4 +244,89 @@ test('Saarthi ordinary chat failure is returned safely and still has no AI reply
   const result = await jsonRequest('/saarthi/chat', { message: 'Please help me ground myself.' }, victim.token);
   assert.equal([502, 503, 504].includes(result.response.status), true);
   assert.equal(typeof result.body.error, 'string');
+});
+
+test('only admins can review verification documents and decisions gate support access', async () => {
+  const publicAdminSignup = await jsonRequest('/auth/signup', {
+    email: `public-admin-${Date.now()}@example.com`,
+    password: 'password123',
+    role: 'ADMIN'
+  });
+  assert.equal(publicAdminSignup.response.status, 400);
+
+  const adminEmail = `bootstrap-admin-${Date.now()}@example.com`;
+  const adminPassword = 'bootstrap-password-123';
+  const bootstrap = spawnSync(process.execPath, ['scripts/create-admin.js'], {
+    cwd: root,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      ADMIN_EMAIL: adminEmail,
+      ADMIN_PASSWORD: adminPassword,
+      DATA_DIR: temporaryDirectory,
+      PATH: `C:\\Program Files\\nodejs;${process.env.PATH || ''}`
+    }
+  });
+  assert.equal(bootstrap.status, 0, bootstrap.stderr);
+  const adminLogin = await jsonRequest('/auth/login', { email: adminEmail, password: adminPassword, role: 'ADMIN' });
+  assert.equal(adminLogin.response.status, 200);
+
+  const victim = await signup('VICTIM', `review-victim-${Date.now()}`);
+  const pendingDoctor = await signup('DOCTOR', `pending-review-${Date.now()}`);
+  const adminHeaders = { Authorization: `Bearer ${adminLogin.body.token}` };
+  const pendingHeaders = { Authorization: `Bearer ${pendingDoctor.token}` };
+
+  const uploadDocument = async (doctor) => {
+    const form = new FormData();
+    form.set('license', 'IND-TEST-LICENSE');
+    form.set('specialization', 'Trauma Support');
+    form.set('document', new Blob(['%PDF-1.4 verification test'], { type: 'application/pdf' }), 'license.pdf');
+    return fetch(`${baseUrl}/doctor/documents`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${doctor.token}` },
+      body: form
+    });
+  };
+  const uploadedPendingDocument = await uploadDocument(pendingDoctor);
+  assert.equal(uploadedPendingDocument.status, 201);
+
+  const pendingCases = await request('/support/cases', { headers: pendingHeaders });
+  assert.equal(pendingCases.response.status, 403);
+  const pendingVictimData = await request('/victim/journal', { headers: pendingHeaders });
+  assert.equal(pendingVictimData.response.status, 403);
+
+  const applications = await request('/admin/verification-applications', { headers: adminHeaders });
+  assert.equal(applications.response.status, 200);
+  const application = applications.body.applications.find((item) => item.user_id === pendingDoctor.user.id);
+  assert.ok(application);
+  assert.equal(Object.hasOwn(application, 'stored_path'), false);
+
+  const deniedAdminList = await request('/admin/verification-applications', { headers: pendingHeaders });
+  assert.equal(deniedAdminList.response.status, 403);
+  const deniedReview = await jsonRequest(`/admin/verification-applications/${pendingDoctor.user.id}/review`, { status: 'VERIFIED' }, pendingDoctor.token);
+  assert.equal(deniedReview.response.status, 403);
+  const deniedVictimList = await request('/admin/verification-applications', { headers: { Authorization: `Bearer ${victim.token}` } });
+  assert.equal(deniedVictimList.response.status, 403);
+  const deniedDocument = await fetch(`${baseUrl}/admin/verification-documents/${application.document_id}`, { headers: pendingHeaders });
+  assert.equal(deniedDocument.status, 403);
+  const adminDocument = await fetch(`${baseUrl}/admin/verification-documents/${application.document_id}`, { headers: adminHeaders });
+  assert.equal(adminDocument.status, 200);
+  assert.equal((await adminDocument.text()).startsWith('%PDF-1.4'), true);
+
+  const approve = await jsonRequest(`/admin/verification-applications/${pendingDoctor.user.id}/review`, { status: 'VERIFIED', note: 'Credentials checked.' }, adminLogin.body.token);
+  assert.equal(approve.response.status, 200);
+  const assignment = await jsonRequest('/support/assignments', { victim_user_id: victim.user.id }, pendingDoctor.token);
+  assert.equal(assignment.response.status, 201);
+  const verifiedCases = await request('/support/cases', { headers: pendingHeaders });
+  assert.equal(verifiedCases.response.status, 200);
+  assert.equal(verifiedCases.body.cases.length, 1);
+
+  const rejectedDoctor = await signup('DOCTOR', `rejected-review-${Date.now()}`);
+  const rejectedHeaders = { Authorization: `Bearer ${rejectedDoctor.token}` };
+  assert.equal((await uploadDocument(rejectedDoctor)).status, 201);
+  const reject = await jsonRequest(`/admin/verification-applications/${rejectedDoctor.user.id}/review`, { status: 'REJECTED' }, adminLogin.body.token);
+  assert.equal(reject.response.status, 200);
+  assert.equal((await request('/support/cases', { headers: rejectedHeaders })).response.status, 403);
+  assert.equal((await request('/support/assignments', { headers: rejectedHeaders })).response.status, 403);
+  assert.equal((await request('/victim/journal', { headers: rejectedHeaders })).response.status, 403);
 });

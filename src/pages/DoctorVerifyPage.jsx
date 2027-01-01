@@ -1,8 +1,9 @@
 import { useState } from 'react';
+import { DEFAULT_DOCTOR_SPECIALIZATION, DOCTOR_SPECIALIZATIONS } from './doctorVerificationOptions.js';
 
-const DoctorVerifyPage = ({ onSubmitVerify }) => {
-    const [license, setLicense] = useState('MD-7789412-MA');
-    const [specialization, setSpecialization] = useState('Trauma & PTSD Recovery');
+const DoctorVerifyPage = ({ onSubmitVerify, wasRejected = false }) => {
+    const [license, setLicense] = useState('');
+    const [specialization, setSpecialization] = useState(DEFAULT_DOCTOR_SPECIALIZATION);
     const [document, setDocument] = useState(null);
     const [error, setError] = useState('');
     const [isSubmitting, setIsSubmitting] = useState(false);
@@ -30,6 +31,7 @@ const DoctorVerifyPage = ({ onSubmitVerify }) => {
                 <p className="text-xs text-charcoal-muted mt-1">
                     To maintain trauma-informed safety, all counselors must submit board credentials for manual clinical review.
                 </p>
+                {wasRejected && <p className="mt-3 p-3 bg-terracotta-light text-terracotta rounded-input text-xs font-bold" role="status">Your previous application was not approved. You may submit updated credentials for review.</p>}
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-4">
@@ -51,10 +53,9 @@ const DoctorVerifyPage = ({ onSubmitVerify }) => {
                         onChange={(e) => setSpecialization(e.target.value)}
                         className="w-full bg-sand px-4 py-3 rounded-input text-sm text-charcoal border border-sand-border focus:outline-none focus:border-sage-dark"
                     >
-                        <option>Trauma & PTSD Recovery</option>
-                        <option>Domestic Abuse Counseling</option>
-                        <option>Crisis Intervention</option>
-                        <option>Adolescent & Child Trauma</option>
+                        {DOCTOR_SPECIALIZATIONS.map((option) => (
+                            <option key={option} value={option}>{option}</option>
+                        ))}
                     </select>
                 </div>
 

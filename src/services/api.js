@@ -48,6 +48,22 @@ export const getSupportRecommendation = (victimUserId, alertId) => request(`/sup
 export const createSupportIntervention = (victimUserId, details) => request(`/support/cases/${victimUserId}/interventions`, { method: 'POST', body: JSON.stringify(details) });
 export const updateSupportIntervention = (interventionId, details) => request(`/support/interventions/${interventionId}`, { method: 'PUT', body: JSON.stringify(details) });
 export const submitDoctorDocument = (details) => request('/doctor/documents', { method: 'POST', body: details });
+export const getAdminVerificationApplications = () => request('/admin/verification-applications');
+export const reviewAdminVerificationApplication = (userId, status, note) => request(`/admin/verification-applications/${userId}/review`, {
+    method: 'POST',
+    body: JSON.stringify({ status, note })
+});
+export const getAdminVerificationDocument = async (documentId) => {
+    const headers = {};
+    const token = localStorage.getItem('safehaven_token');
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const response = await fetch(`${API_URL}/admin/verification-documents/${documentId}`, { headers });
+    if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.error || 'Unable to load verification document.');
+    }
+    return response.blob();
+};
 export const logout = async () => {
     await request('/auth/logout', { method: 'POST' }).catch(() => null);
     localStorage.removeItem('safehaven_token');

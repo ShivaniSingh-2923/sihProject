@@ -33,6 +33,16 @@ credential files under `data/uploads/`. These paths are outside the public Vite
 assets. Set `PORT`, `CLIENT_ORIGIN`, `DATA_DIR`, or `UPLOAD_DIR` to change the
 defaults.
 
+## Administrator bootstrap and verification
+
+Create the first administrator locally with `npm run create-admin`. The command
+prompts for an email and password; alternatively, provide `ADMIN_EMAIL` and
+`ADMIN_PASSWORD` in the environment. The password is hashed with the same
+scrypt format used by account login. Bootstrap refuses to create another
+administrator if one already exists. Admins sign in at `/admin/login` to review
+pending professional applications and their documents. Public signup does not
+allow the ADMIN role.
+
 ## Project structure
 
 ```

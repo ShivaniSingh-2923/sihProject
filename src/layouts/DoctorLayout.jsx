@@ -2,7 +2,7 @@ import React from 'react';
 import TopBar from '../components/TopBar.jsx';
 import GlobalFooter from '../components/GlobalFooter.jsx';
 
-const DoctorLayout = ({ children, currentPath, onNavigate, doctorName, isVerified, onLogout }) => (
+const DoctorLayout = ({ children, currentPath, onNavigate, doctorName, isVerified, verificationStatus, onLogout }) => (
     <div className="min-h-screen flex flex-col">
         <TopBar role="doctor" doctorName={doctorName} onNavigate={onNavigate} currentPath={currentPath} onLogout={onLogout} />
         
@@ -47,7 +47,11 @@ const DoctorLayout = ({ children, currentPath, onNavigate, doctorName, isVerifie
                 <div className="bg-sand-card p-5 rounded-card border border-sand-border shadow-soft">
                     <span className="text-[10px] uppercase tracking-wider font-bold text-sage-dark">Doctor Verification</span>
                     <div className="mt-2 text-xs font-bold text-charcoal">
-                        Status: {isVerified ? <span className="text-emerald-700">Verified Professional</span> : <span className="text-terracotta">Under Review</span>}
+                        Status: {isVerified
+                            ? <span className="text-emerald-700">Verified Professional</span>
+                            : verificationStatus === 'REJECTED'
+                                ? <span className="text-terracotta">Rejected — resubmission required</span>
+                                : <span className="text-terracotta">Under Review</span>}
                     </div>
                     <p className="text-xs text-charcoal-muted mt-2">
                         Credentials must be verified by SafeHaven clinical board before reviewing victim requests.

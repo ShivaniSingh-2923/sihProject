@@ -21,6 +21,8 @@ import DoctorPendingPage from './pages/DoctorPendingPage.jsx';
 import DoctorHomePage from './pages/DoctorHomePage.jsx';
 import DoctorSessionsPage from './pages/DoctorSessionsPage.jsx';
 import DoctorResourcesPage from './pages/DoctorResourcesPage.jsx';
+import AdminLoginPage from './pages/AdminLoginPage.jsx';
+import AdminVerificationPage from './pages/AdminVerificationPage.jsx';
 import { getProfile, login, logout, signup, submitDoctorDocument, submitVictimOnboarding } from './services/api.js';
 
 // Inner app: has access to react-router hooks (must be rendered inside <BrowserRouter>)
@@ -35,6 +37,7 @@ const AppShell = () => {
     const [isOnboarded, setIsOnboarded] = useState(false);
     const [victimBaseline, setVictimBaseline] = useState(null);
     const [doctorName, setDoctorName] = useState('');
+    const [doctorVerificationStatus, setDoctorVerificationStatus] = useState(null);
     const [isVerified, setIsVerified] = useState(false);
     const [isSOSOpen, setIsSOSOpen] = useState(false);
     const [isHydrating, setIsHydrating] = useState(true);
@@ -53,6 +56,7 @@ const AppShell = () => {
                 setIsOnboarded(Boolean(victim?.onboarding_completed));
                 setVictimBaseline(victim?.baseline_assessment || null);
                 setDoctorName(user.display_name || '');
+                setDoctorVerificationStatus(doctor?.verification_status || null);
                 setIsVerified(doctor?.verification_status === 'VERIFIED');
             })
             .catch(() => {})
@@ -101,8 +105,19 @@ const AppShell = () => {
         const doctor = payload.doctor;
         setRole('doctor');
         setDoctorName(payload.user.display_name || '');
+        setDoctorVerificationStatus(doctor?.verification_status || null);
         setIsVerified(doctor?.verification_status === 'VERIFIED');
-        navigateTo(doctor?.document ? (doctor.verification_status === 'VERIFIED' ? '/doctor/home' : '/doctor/pending') : '/doctor/verify');
+        navigateTo(doctor?.verification_status === 'VERIFIED'
+            ? '/doctor/home'
+            : doctor?.verification_status === 'PENDING' && doctor?.document
+                ? '/doctor/pending'
+                : '/doctor/verify');
+    };
+
+    const handleAdminLogin = async (details) => {
+        await login(details);
+        setRole('admin');
+        navigateTo('/admin');
     };
 
     // Doctor Verify Submit
@@ -112,6 +127,7 @@ const AppShell = () => {
         formData.append('specialization', specialization);
         formData.append('document', document);
         await submitDoctorDocument(formData);
+        setDoctorVerificationStatus('PENDING');
         navigateTo('/doctor/pending');
     };
 
@@ -122,6 +138,7 @@ const AppShell = () => {
         setIsOnboarded(false);
         setVictimBaseline(null);
         setDoctorName('');
+        setDoctorVerificationStatus(null);
         setIsVerified(false);
         navigateTo('/');
     };
@@ -188,11 +205,14 @@ const AppShell = () => {
                 {/* --- DOCTOR PATHWAY --- */}
                 <Route path="/doctor/login" element={<DoctorLoginPage onAuth={handleDoctorAuth} />} />
 
+                <Route path="/admin/login" element={<AdminLoginPage onLogin={handleAdminLogin} />} />
+                <Route path="/admin" element={<AdminVerificationPage onLogout={handleLogout} />} />
+
                 <Route
                     path="/doctor/verify"
                     element={
-                        <DoctorLayout currentPath={currentPath} onNavigate={navigateTo} doctorName={doctorName} isVerified={isVerified} onLogout={handleLogout}>
-                            <DoctorVerifyPage onSubmitVerify={handleDoctorVerify} />
+                        <DoctorLayout currentPath={currentPath} onNavigate={navigateTo} doctorName={doctorName} isVerified={isVerified} verificationStatus={doctorVerificationStatus} onLogout={handleLogout}>
+                            <DoctorVerifyPage wasRejected={doctorVerificationStatus === 'REJECTED'} onSubmitVerify={handleDoctorVerify} />
                         </DoctorLayout>
                     }
                 />
@@ -200,7 +220,7 @@ const AppShell = () => {
                 <Route
                     path="/doctor/pending"
                     element={
-                        <DoctorLayout currentPath={currentPath} onNavigate={navigateTo} doctorName={doctorName} isVerified={isVerified} onLogout={handleLogout}>
+                        <DoctorLayout currentPath={currentPath} onNavigate={navigateTo} doctorName={doctorName} isVerified={isVerified} verificationStatus={doctorVerificationStatus} onLogout={handleLogout}>
                             <DoctorPendingPage />
                         </DoctorLayout>
                     }
@@ -209,7 +229,7 @@ const AppShell = () => {
                 <Route
                     path="/doctor/home"
                     element={
-                        <DoctorLayout currentPath={currentPath} onNavigate={navigateTo} doctorName={doctorName} isVerified={isVerified} onLogout={handleLogout}>
+                        <DoctorLayout currentPath={currentPath} onNavigate={navigateTo} doctorName={doctorName} isVerified={isVerified} verificationStatus={doctorVerificationStatus} onLogout={handleLogout}>
                             <DoctorHomePage />
                         </DoctorLayout>
                     }
@@ -218,7 +238,7 @@ const AppShell = () => {
                 <Route
                     path="/doctor/sessions"
                     element={
-                        <DoctorLayout currentPath={currentPath} onNavigate={navigateTo} doctorName={doctorName} isVerified={isVerified} onLogout={handleLogout}>
+                        <DoctorLayout currentPath={currentPath} onNavigate={navigateTo} doctorName={doctorName} isVerified={isVerified} verificationStatus={doctorVerificationStatus} onLogout={handleLogout}>
                             <DoctorSessionsPage />
                         </DoctorLayout>
                     }
@@ -227,7 +247,7 @@ const AppShell = () => {
                 <Route
                     path="/doctor/resources"
                     element={
-                        <DoctorLayout currentPath={currentPath} onNavigate={navigateTo} doctorName={doctorName} isVerified={isVerified} onLogout={handleLogout}>
+                        <DoctorLayout currentPath={currentPath} onNavigate={navigateTo} doctorName={doctorName} isVerified={isVerified} verificationStatus={doctorVerificationStatus} onLogout={handleLogout}>
                             <DoctorResourcesPage />
                         </DoctorLayout>
                     }

@@ -14,7 +14,7 @@ db.exec(`
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     email TEXT NOT NULL UNIQUE COLLATE NOCASE,
     password_hash TEXT NOT NULL,
-    role TEXT NOT NULL CHECK (role IN ('VICTIM', 'DOCTOR')),
+    role TEXT NOT NULL CHECK (role IN ('VICTIM', 'DOCTOR', 'ADMIN')),
     display_name TEXT,
     is_active INTEGER NOT NULL DEFAULT 1,
     onboarding_completed INTEGER NOT NULL DEFAULT 0,
@@ -166,6 +166,36 @@ db.exec(`
     updated_at TEXT NOT NULL
   );
 `);
+
+const usersTableSql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'").get()?.sql || '';
+if (!usersTableSql.includes("'ADMIN'")) {
+  db.pragma('foreign_keys = OFF');
+  try {
+    db.transaction(() => {
+      db.exec(`
+        CREATE TABLE users_with_admin (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+          password_hash TEXT NOT NULL,
+          role TEXT NOT NULL CHECK (role IN ('VICTIM', 'DOCTOR', 'ADMIN')),
+          display_name TEXT,
+          is_active INTEGER NOT NULL DEFAULT 1,
+          onboarding_completed INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        INSERT INTO users_with_admin (id, email, password_hash, role, display_name, is_active, onboarding_completed, created_at, updated_at)
+          SELECT id, email, password_hash, role, display_name, is_active, onboarding_completed, created_at, updated_at FROM users;
+        DROP TABLE users;
+        ALTER TABLE users_with_admin RENAME TO users;
+      `);
+    })();
+  } finally {
+    db.pragma('foreign_keys = ON');
+  }
+  const foreignKeyViolations = db.pragma('foreign_key_check');
+  if (foreignKeyViolations.length > 0) throw new Error('User role migration caused foreign-key violations.');
+}
 
 const interventionColumns = db.prepare('PRAGMA table_info(interventions)').all().map((column) => column.name);
 if (!interventionColumns.includes('created_by_user_id')) db.exec('ALTER TABLE interventions ADD COLUMN created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL');

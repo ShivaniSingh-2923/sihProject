@@ -519,6 +519,64 @@ app.post('/api/onboarding/victim', requireUser, roleGuard('VICTIM'), (request, r
   }
 });
 
+app.get('/api/admin/verification-applications', requireUser, roleGuard('ADMIN'), (_request, response) => {
+  const applications = db.prepare(`
+    SELECT u.id AS user_id, u.email, u.display_name, dp.license_number, dp.specialization,
+      dp.verification_status, dp.created_at AS applied_at,
+      vd.id AS document_id, vd.original_filename, vd.mime_type, vd.uploaded_at
+    FROM doctor_profiles dp
+    JOIN users u ON u.id = dp.user_id
+    LEFT JOIN verification_documents vd ON vd.id = (
+      SELECT MAX(latest.id) FROM verification_documents latest WHERE latest.doctor_profile_id = dp.id
+    )
+    WHERE dp.verification_status = 'PENDING'
+    ORDER BY dp.created_at ASC, dp.id ASC
+  `).all();
+  return response.json({ applications });
+});
+
+app.get('/api/admin/verification-documents/:documentId', requireUser, roleGuard('ADMIN'), (request, response) => {
+  const documentId = Number(request.params.documentId);
+  if (!Number.isInteger(documentId) || documentId < 1) return response.status(400).json({ error: 'A valid document ID is required.' });
+  const document = db.prepare('SELECT stored_path, mime_type FROM verification_documents WHERE id = ?').get(documentId);
+  if (!document) return response.status(404).json({ error: 'Verification document was not found.' });
+  const filePath = path.resolve(uploadDirectory, path.basename(document.stored_path));
+  if (!fs.existsSync(filePath)) return response.status(404).json({ error: 'Verification document file is unavailable.' });
+  return response.sendFile(filePath, {
+    headers: {
+      'Content-Type': document.mime_type,
+      'Content-Disposition': 'inline',
+      'X-Content-Type-Options': 'nosniff'
+    }
+  });
+});
+
+app.post('/api/admin/verification-applications/:userId/review', requireUser, roleGuard('ADMIN'), (request, response) => {
+  const userId = Number(request.params.userId);
+  const status = request.body?.status;
+  const note = request.body?.note;
+  if (!Number.isInteger(userId) || userId < 1) return response.status(400).json({ error: 'A valid applicant ID is required.' });
+  if (!['VERIFIED', 'REJECTED'].includes(status)) return response.status(400).json({ error: 'Review status must be VERIFIED or REJECTED.' });
+  if (note !== undefined && (typeof note !== 'string' || note.length > 1000)) {
+    return response.status(400).json({ error: 'The review note must be text of 1,000 characters or fewer.' });
+  }
+
+  const profile = db.prepare('SELECT * FROM doctor_profiles WHERE user_id = ?').get(userId);
+  if (!profile) return response.status(404).json({ error: 'Verification application was not found.' });
+  if (profile.verification_status !== 'PENDING') return response.status(409).json({ error: 'Only pending applications can be reviewed.' });
+  const document = db.prepare('SELECT id FROM verification_documents WHERE doctor_profile_id = ? ORDER BY id DESC LIMIT 1').get(profile.id);
+  if (!document) return response.status(409).json({ error: 'The applicant has not submitted a verification document.' });
+
+  const timestamp = now();
+  db.transaction(() => {
+    db.prepare('UPDATE doctor_profiles SET verification_status = ?, updated_at = ? WHERE id = ?')
+      .run(status, timestamp, profile.id);
+    db.prepare('UPDATE verification_documents SET verification_status = ?, verification_note = ? WHERE id = ?')
+      .run(status, typeof note === 'string' ? note.trim() || null : null, document.id);
+  })();
+  return response.json({ user_id: userId, verification_status: status });
+});
+
 app.post('/api/doctor/documents', requireUser, roleGuard('DOCTOR'), upload.single('document'), (request, response) => {
   if (!request.file) return response.status(400).json({ error: 'A PDF, JPG, or PNG document up to 5 MB is required.' });
   const license = String(request.body.license || '').trim();
