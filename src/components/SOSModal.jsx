@@ -4,6 +4,12 @@ const SOSModal = ({ isOpen, onClose }) => {
     const [breatheState, setBreatheState] = useState("Inhale (4s)");
     const [breatheTimer, setBreatheTimer] = useState(4);
 
+    const handleQuickExit = () => {
+        localStorage.removeItem('safehaven_token');
+        localStorage.removeItem('safehaven_user');
+        window.location.replace('https://weather.com');
+    };
+
     useEffect(() => {
         if (!isOpen) return;
         const interval = setInterval(() => {
@@ -58,12 +64,13 @@ const SOSModal = ({ isOpen, onClose }) => {
                         <span className="font-bold text-terracotta">Need to leave quickly?</span>
                         <p>Clicking quick exit replaces this browser tab with weather news.</p>
                     </div>
-                    <a 
-                        href="https://weather.com" 
+                    <button
+                        type="button"
+                        onClick={handleQuickExit}
                         className="bg-terracotta text-white px-3.5 py-1.5 rounded-pill text-xs font-bold hover:bg-terracotta-hover transition-colors whitespace-nowrap"
                     >
                         Quick Exit ↗
-                    </a>
+                    </button>
                 </div>
 
                 {/* Breathing Grounding Mini Box */}

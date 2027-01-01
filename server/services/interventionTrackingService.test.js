@@ -1,7 +1,35 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Database from 'better-sqlite3';
-import { createIntervention, INTERVENTION_STATUSES, INTERVENTION_TYPES, serializeIntervention, validateInterventionInput } from './interventionTrackingService.js';
+import { createIntervention, INTERVENTION_STATUSES, INTERVENTION_TYPES, serializeIntervention, updateIntervention, validateInterventionInput } from './interventionTrackingService.js';
+
+const createInterventionDatabase = () => {
+  const database = new Database(':memory:');
+  database.exec(`
+    CREATE TABLE interventions (
+      id INTEGER PRIMARY KEY,
+      user_id INTEGER,
+      created_by_user_id INTEGER,
+      updated_by_user_id INTEGER,
+      related_alert_id INTEGER,
+      recommendation_type TEXT,
+      support_type TEXT,
+      status TEXT,
+      notes TEXT,
+      outcome_summary TEXT,
+      follow_up_date TEXT,
+      follow_up_status TEXT,
+      created_at TEXT,
+      updated_at TEXT
+    );
+    INSERT INTO interventions VALUES (
+      1, 10, 20, 20, 4, 'COUNSELLOR_REVIEW', 'COUNSELLOR_CONTACT',
+      'PLANNED', NULL, NULL, NULL, 'NOT_SCHEDULED',
+      '2026-09-07T00:00:00.000Z', '2026-09-07T00:00:00.000Z'
+    );
+  `);
+  return database;
+};
 
 test('valid intervention and follow-up fields are accepted', () => {
   const result = validateInterventionInput({ support_type: 'support_check_in', status: 'planned', notes: 'Recorded support.', follow_up_date: '2026-10-01', follow_up_status: 'pending' });
@@ -33,5 +61,31 @@ test('support-created intervention preserves creator attribution and alert trace
   assert.equal(serialized.created_by_user_id, 20);
   assert.equal(serialized.updated_by_user_id, 20);
   assert.equal(serialized.related_alert_id, 4);
+  database.close();
+});
+
+test('partial updates persist supplied alert and recommendation fields', () => {
+  const database = createInterventionDatabase();
+  const result = updateIntervention(database, 10, 1, {
+    related_alert_id: 8,
+    recommendation_type: 'SUPPORT_CHECK_IN'
+  }, '2026-09-08T00:00:00.000Z', 30);
+
+  assert.equal(result.record.related_alert_id, 8);
+  assert.equal(result.record.recommendation_type, 'SUPPORT_CHECK_IN');
+  assert.equal(result.record.updated_by_user_id, 30);
+  database.close();
+});
+
+test('partial updates retain omitted alert and recommendation fields', () => {
+  const database = createInterventionDatabase();
+  const result = updateIntervention(database, 10, 1, {
+    status: 'IN_PROGRESS'
+  }, '2026-09-08T00:00:00.000Z', 30);
+
+  assert.equal(result.record.status, 'IN_PROGRESS');
+  assert.equal(result.record.related_alert_id, 4);
+  assert.equal(result.record.recommendation_type, 'COUNSELLOR_REVIEW');
+  assert.equal(result.record.updated_by_user_id, 30);
   database.close();
 });

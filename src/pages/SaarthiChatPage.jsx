@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { sendSaarthiMessage } from '../services/api';
 
 const SaarthiChatPage = () => {
     const [messages, setMessages] = useState([
@@ -30,41 +31,16 @@ const SaarthiChatPage = () => {
         setIsLoading(true);
 
         try {
-            // Gemini API Request
-            const apiKey = import.meta.env.VITE_GEMINI_API_KEY || "";
-            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
-            
-            const systemPrompt = "You are Saarthi, a compassionate, trauma-informed survivor support AI companion. Your tone is warm, gentle, empathetic, non-judgmental, and validating. You offer grounding exercises (like 5-4-3-2-1 technique or box breathing) when the user seems anxious. Never give medical diagnoses. Keep responses soothing and concise (2-4 gentle sentences).";
-
-            const response = await fetch(apiUrl, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    contents: [
-                        {
-                            role: 'user',
-                            parts: [{ text: `${systemPrompt}\n\nUser message: ${query}` }]
-                        }
-                    ]
-                })
-            });
-
-            const data = await response.json();
-            const responseText = data.candidates?.[0]?.content?.parts?.[0]?.text || "I am right here with you. Take a slow, gentle breath. You are safe in this space.";
-            
+            const { reply } = await sendSaarthiMessage(query);
             setMessages(prev => [
                 ...prev,
-                { sender: 'saarthi', text: responseText, time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }
+                { sender: 'saarthi', text: reply, time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }
             ]);
         } catch (err) {
-            console.error("Gemini AI Chat error:", err);
+            console.error("Saarthi chat error:", err);
             setMessages(prev => [
                 ...prev,
-                { 
-                    sender: 'saarthi', 
-                    text: "I am here with you. Take a deep, gentle breath in... and let it out slowly. What else is on your mind?", 
-                    time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) 
-                }
+                { sender: 'saarthi', text: "I'm having a little trouble responding right now, but I'm still here with you. Please try again in a moment.", time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }
             ]);
         } finally {
             setIsLoading(false);

@@ -50,3 +50,7 @@ export const logout = async () => {
     localStorage.removeItem('safehaven_token');
     localStorage.removeItem('safehaven_user');
 };
+
+export const sendSaarthiMessage = (message) => request('/saarthi/chat', { method: 'POST', body: JSON.stringify({ message }) });
+
+

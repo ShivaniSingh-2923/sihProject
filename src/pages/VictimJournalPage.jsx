@@ -42,7 +42,7 @@ const VictimJournalPage = () => {
             <div className="bg-sand-card p-6 md:p-8 rounded-card border border-sand-border shadow-soft">
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-4">
                     <div>
-                        <h2 className="font-fraunces text-3xl font-bold text-charcoal">Encrypted Journal</h2>
+                        <h2 className="font-fraunces text-3xl font-bold text-charcoal">Private Journal</h2>
                         <p className="text-xs text-charcoal-muted mt-1">
                             Write freely. Your entries are stored strictly inside your active browser session.
                         </p>
@@ -57,7 +57,7 @@ const VictimJournalPage = () => {
 
                 {showSuccess && (
                     <div className="p-3 bg-sage-light text-sage-dark rounded-input text-xs font-bold mb-4 animate-fade-in">
-                        ✓ Reflection saved securely to local session memory.
+                        ✓ Reflection saved to local browser state for this session.
                     </div>
                 )}
 
@@ -78,7 +78,7 @@ const VictimJournalPage = () => {
                         className="w-full bg-sand p-4 rounded-input text-sm text-charcoal border border-sand-border focus:outline-none focus:border-terracotta"
                     ></textarea>
                     <div className="flex justify-between items-center">
-                        <span className="text-[11px] text-charcoal-muted">🔒 End-to-end encrypted in-browser</span>
+                        <span className="text-[11px] text-charcoal-muted">Stored only in the active browser page state</span>
                         <button
                             type="submit"
                             disabled={!body.trim()}

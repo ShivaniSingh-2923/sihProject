@@ -49,7 +49,7 @@ const VictimLoginPage = ({ onAuth }) => {
 
                         {error && <p className="text-xs text-terracotta font-bold" role="alert">{error}</p>}
                         <button type="submit" disabled={isSubmitting} className="w-full bg-terracotta hover:bg-terracotta-hover disabled:opacity-60 text-white font-bold py-3.5 rounded-pill shadow-paper transition-all">
-                            {isSubmitting ? 'Connecting securely...' : isSignup ? 'Create Account & Continue' : 'Log In & Continue'}
+                            {isSubmitting ? 'Connecting...' : isSignup ? 'Create Account & Continue' : 'Log In & Continue'}
                         </button>
                     </form>
 

@@ -107,9 +107,9 @@ export const updateIntervention = (database, userId, interventionId, payload, ti
   if (!existing) return { error: 'Intervention was not found.' };
   const next = { ...existing, ...validation.value };
   database.prepare(`
-    UPDATE interventions SET support_type = ?, status = ?, notes = ?, outcome_summary = ?, follow_up_date = ?, follow_up_status = ?, updated_by_user_id = ?, updated_at = ?
+    UPDATE interventions SET support_type = ?, status = ?, notes = ?, outcome_summary = ?, follow_up_date = ?, follow_up_status = ?, related_alert_id = ?, recommendation_type = ?, updated_by_user_id = ?, updated_at = ?
     WHERE id = ? AND user_id = ?
-  `).run(next.support_type, next.status, next.notes || null, next.outcome_summary || null, next.follow_up_date || null, next.follow_up_status || 'NOT_SCHEDULED', actorUserId, timestamp, interventionId, userId);
+  `).run(next.support_type, next.status, next.notes || null, next.outcome_summary || null, next.follow_up_date || null, next.follow_up_status || 'NOT_SCHEDULED', next.related_alert_id ?? null, next.recommendation_type ?? null, actorUserId, timestamp, interventionId, userId);
   return { record: database.prepare('SELECT * FROM interventions WHERE id = ? AND user_id = ?').get(interventionId, userId) };
 };
 

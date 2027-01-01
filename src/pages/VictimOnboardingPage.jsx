@@ -150,7 +150,7 @@ const VictimOnboardingPage = ({ onCompleteOnboarding }) => {
 
                             <div className="p-3 bg-sage-light text-sage-dark rounded-input text-xs mb-2 flex items-center gap-2">
                                 <ShieldIcon />
-                                <span>Your answers are stored securely to create your starting support indicator.</span>
+                                <span>Your answers are stored to create your starting support indicator.</span>
                             </div>
                         </div>
                     )}

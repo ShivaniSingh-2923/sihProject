@@ -18,7 +18,7 @@ const LandingPage = ({ onNavigate }) => {
                 </h1>
 
                 <p className="mt-6 text-lg sm:text-xl text-charcoal-muted max-w-2xl leading-relaxed">
-                    SafeHaven connects survivors with AI-guided grounding and verified trauma specialists—100% anonymous, encrypted, and at your own pace.
+                    SafeHaven connects survivors with AI-guided grounding and verified trauma specialists at your own pace.
                 </p>
 
                 {/* CTA Cluster */}
@@ -43,9 +43,9 @@ const LandingPage = ({ onNavigate }) => {
                         <div className="w-12 h-12 rounded-pill bg-terracotta-light flex items-center justify-center text-2xl mb-4">
                             🔒
                         </div>
-                        <h3 className="font-fraunces text-xl font-bold text-charcoal mb-2">Zero-Knowledge ID</h3>
+                        <h3 className="font-fraunces text-xl font-bold text-charcoal mb-2">Anonymous Victim Identity</h3>
                         <p className="text-sm text-charcoal-muted leading-relaxed">
-                            No real name, phone number, or email required. You get a randomly generated anonymous ID like #SA-8492.
+                            Victim-facing accounts use randomly generated anonymous IDs separate from the display role.
                         </p>
                     </div>
 

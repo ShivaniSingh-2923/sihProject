@@ -5,7 +5,7 @@ const GlobalFooter = () => (
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
             <div className="flex items-center gap-2">
                 <span className="inline-block w-2 h-2 rounded-full bg-sage"></span>
-                <span>Anonymous • Private • End-to-End Encrypted</span>
+                <span>Anonymous Victim Identity • Account-Based Access</span>
             </div>
             <div>
                 SafeHaven Support Platform &copy; 2026. Non-emergency trauma resource.

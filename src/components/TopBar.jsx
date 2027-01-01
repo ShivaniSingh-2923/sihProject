@@ -18,11 +18,11 @@ const TopBar = ({ role, anonymousId, doctorName, onNavigate, currentPath, onLogo
                     </div>
                 </button>
 
-                {/* Encrypted Badge & User Info */}
+                {/* User Info */}
                 <div className="flex items-center gap-3">
                     <div className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-pill bg-sand-card border border-sand-border text-xs text-sage-dark font-medium">
                         <ShieldIcon className="w-3.5 h-3.5 text-sage" />
-                        <span>Zero-Knowledge Encrypted</span>
+                        <span>Account Protected</span>
                     </div>
 
                     {role === 'victim' && (

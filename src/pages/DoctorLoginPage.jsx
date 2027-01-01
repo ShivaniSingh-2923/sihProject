@@ -71,7 +71,7 @@ const DoctorLoginPage = ({ onAuth }) => {
                             disabled={isSubmitting}
                             className="w-full bg-sage-dark hover:bg-sage disabled:opacity-60 text-white font-bold py-3.5 rounded-pill shadow-paper transition-all mt-4"
                         >
-                            {isSubmitting ? 'Connecting securely...' : isSignup ? 'Create Clinical Account' : 'Log In to Clinical Portal'}
+                            {isSubmitting ? 'Connecting...' : isSignup ? 'Create Clinical Account' : 'Log In to Clinical Portal'}
                         </button>
                     </form>
                     <button type="button" onClick={() => setIsSignup(!isSignup)} className="text-xs text-sage-dark font-bold mt-4">{isSignup ? 'Already registered? Log in' : 'New professional? Create an account'}</button>

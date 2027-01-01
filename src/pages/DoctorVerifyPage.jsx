@@ -72,7 +72,7 @@ const DoctorVerifyPage = ({ onSubmitVerify }) => {
                     disabled={isSubmitting}
                     className="bg-sage-dark hover:bg-sage disabled:opacity-60 text-white font-bold text-xs px-6 py-3.5 rounded-pill transition-all"
                 >
-                    {isSubmitting ? 'Uploading securely...' : 'Submit Credentials for Review'}
+                    {isSubmitting ? 'Uploading...' : 'Submit Credentials for Review'}
                 </button>
             </form>
         </div>

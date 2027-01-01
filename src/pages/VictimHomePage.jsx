@@ -264,7 +264,7 @@ const VictimHomePage = ({ onNavigate, anonymousId, baseline }) => {
                     </button>
                 </div>
 
-                {/* Encrypted Journal Card */}
+                {/* Private Journal Card */}
                 <div className="bg-sand-card p-6 rounded-card border border-sand-border shadow-soft flex flex-col justify-between">
                     <div>
                         <div className="flex items-center gap-2 text-sage-dark font-bold text-xs mb-2">
@@ -275,7 +275,7 @@ const VictimHomePage = ({ onNavigate, anonymousId, baseline }) => {
                             Express your thoughts safely
                         </h4>
                         <p className="text-xs text-charcoal-muted leading-relaxed">
-                            Write encrypted reflections. Entries exist only on your current device browser and can be wiped in one click.
+                            Write reflections locally in this browser session. Entries are not saved to the server and are lost on refresh.
                         </p>
                     </div>
                     <button 
