@@ -48,7 +48,11 @@ administrator if one already exists. Admins sign in at `/admin/login` to review
 pending professional applications and their documents. Public signup does not
 allow the ADMIN role. Support-case assignments must be created by an
 administrator through `POST /api/admin/support-assignments`; support personnel
-cannot assign themselves to victim accounts.
+cannot assign themselves to victim accounts. New assignments remain pending
+until the victim accepts them in `/victim/support-requests`; victims can decline
+requests or withdraw consent later. Doctors only receive access while consent is
+active. Existing active assignments are migrated to pending and require
+re-consent.
 
 ## Project structure
 

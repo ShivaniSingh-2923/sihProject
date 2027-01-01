@@ -103,11 +103,13 @@ const AdminVerificationPage = ({ onLogout }) => {
         setAssignmentNotice('');
         setIsAssigning(true);
         try {
-            await createAdminSupportAssignment({
+            const result = await createAdminSupportAssignment({
                 supportUserId: Number(selectedDoctorId),
                 victimUserId: Number(selectedVictimId)
             });
-            setAssignmentNotice(`Assignment saved for ${selectedVictim.anonymous_user_id}.`);
+            setAssignmentNotice(result.assignment.status === 'PENDING'
+                ? `Consent request sent for ${selectedVictim.anonymous_user_id}. Doctor access begins only after acceptance.`
+                : `The consented assignment for ${selectedVictim.anonymous_user_id} is already active.`);
             setSelectedVictimId('');
             setSelectedDoctorId('');
         } catch (assignError) {

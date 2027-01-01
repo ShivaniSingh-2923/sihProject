@@ -22,6 +22,7 @@ const VictimLayout = ({ children, currentPath, onNavigate, anonymousId, onLogout
                         { path: '/victim/checkins', label: 'Check in', icon: '📝' },
                         { path: '/victim/chat', label: 'Talk to Saarthi', icon: '🕊️' },
                         { path: '/victim/journal', label: 'Private Journal', icon: '📖' },
+                        { path: '/victim/support-requests', label: 'Support Requests', icon: '🤝' },
                         { path: '/victim/resources', label: 'Resource Library', icon: '🌿' },
                     ].map((item) => {
                         const isActive = currentPath === item.path;

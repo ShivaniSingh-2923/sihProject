@@ -78,6 +78,11 @@ export const getVictimInterventions = () => request('/victim/interventions');
 export const getVictimJournalEntries = () => request('/victim/journal');
 export const createVictimJournalEntry = ({ title, body }) => request('/victim/journal', { method: 'POST', body: JSON.stringify({ title, body }) });
 export const deleteVictimJournalEntry = (entryId) => request(`/victim/journal/${entryId}`, { method: 'DELETE' });
+export const getVictimSupportAssignments = () => request('/victim/support-assignments');
+export const respondToVictimSupportAssignment = (assignmentId, action) => request(`/victim/support-assignments/${assignmentId}/consent`, {
+    method: 'POST',
+    body: JSON.stringify({ action })
+});
 export const createAdminSupportAssignment = ({ supportUserId, victimUserId }) => request('/admin/support-assignments', {
     method: 'POST',
     body: JSON.stringify({ support_user_id: supportUserId, victim_user_id: victimUserId })

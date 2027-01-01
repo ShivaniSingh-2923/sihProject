@@ -90,14 +90,32 @@ test.before(async () => {
       created_at TEXT NOT NULL,
       expires_at TEXT NOT NULL
     );
+    CREATE TABLE support_assignments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      victim_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      support_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'ENDED')),
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE (victim_user_id, support_user_id)
+    );
   `);
   legacyDatabase.prepare(`
     INSERT INTO users (id, email, password_hash, role, created_at, updated_at)
-    VALUES (1, 'legacy-victim@example.com', 'legacy-hash', 'VICTIM', '2026-01-01', '2026-01-01')
+    VALUES
+      (1, 'legacy-victim@example.com', 'legacy-hash', 'VICTIM', '2026-01-01', '2026-01-01'),
+      (2, 'legacy-doctor-active@example.com', 'legacy-hash', 'DOCTOR', '2026-01-01', '2026-01-01'),
+      (3, 'legacy-doctor-ended@example.com', 'legacy-hash', 'DOCTOR', '2026-01-01', '2026-01-01')
   `).run();
   legacyDatabase.prepare(`
     INSERT INTO sessions (token_hash, user_id, created_at, expires_at)
     VALUES ('legacy-session', 1, '2026-01-01', '2099-01-01')
+  `).run();
+  legacyDatabase.prepare(`
+    INSERT INTO support_assignments (id, victim_user_id, support_user_id, status, created_at, updated_at)
+    VALUES
+      (1, 1, 2, 'ACTIVE', '2026-01-01', '2026-01-01'),
+      (2, 1, 3, 'ENDED', '2026-01-01', '2026-01-01')
   `).run();
   legacyDatabase.close();
 
@@ -113,6 +131,7 @@ test.before(async () => {
   assert.equal(legacySession.user_id, 1);
   assert.ok(legacySession.last_activity_at);
   assert.ok(Date.parse(legacySession.expires_at) > Date.now() + 9 * 60 * 1000);
+  assert.deepEqual(migratedDatabase.prepare('SELECT status FROM support_assignments ORDER BY id').all().map(({ status }) => status), ['PENDING', 'ENDED']);
   assert.deepEqual(migratedDatabase.pragma('foreign_key_check'), []);
   migratedDatabase.close();
 });
@@ -356,9 +375,13 @@ test('only admins can review verification documents and decisions gate support a
   assert.equal(adminLogin.response.status, 200);
 
   const victim = await signup('VICTIM', `review-victim-${Date.now()}`);
+  const otherVictim = await signup('VICTIM', `review-other-victim-${Date.now()}`);
   const pendingDoctor = await signup('DOCTOR', `pending-review-${Date.now()}`);
   const adminHeaders = { Authorization: `Bearer ${adminLogin.body.token}` };
   const pendingHeaders = { Authorization: `Bearer ${pendingDoctor.token}` };
+  const reviewSetupDatabase = new Database(databasePath);
+  reviewSetupDatabase.prepare('UPDATE users SET display_name = ? WHERE id = ?').run('Dr. Consent Doctor', pendingDoctor.user.id);
+  reviewSetupDatabase.close();
   const inactiveVictim = await signup('VICTIM', `inactive-option-${Date.now()}`);
   const inactiveVictimDatabase = new Database(databasePath);
   inactiveVictimDatabase.prepare('UPDATE users SET is_active = 0 WHERE id = ?').run(inactiveVictim.user.id);
@@ -455,9 +478,52 @@ test('only admins can review verification documents and decisions gate support a
     victim_user_id: victim.user.id
   }, adminLogin.body.token);
   assert.equal(assignment.response.status, 201);
+  assert.equal(assignment.body.assignment.status, 'PENDING');
+  const victimRequests = await request('/victim/support-assignments', { headers: { Authorization: `Bearer ${victim.token}` } });
+  assert.equal(victimRequests.response.status, 200);
+  assert.equal(victimRequests.body.assignments.length, 1);
+  assert.equal(victimRequests.body.assignments[0].doctor_name, 'Dr. Consent Doctor');
+  assert.equal(victimRequests.body.assignments[0].specialization, 'Trauma Support');
+  assert.equal(victimRequests.body.assignments[0].status, 'PENDING');
+  assert.deepEqual(Object.keys(victimRequests.body.assignments[0]).sort(), [
+    'created_at', 'doctor_name', 'id', 'specialization', 'status', 'updated_at'
+  ]);
+  const otherVictimRequests = await request('/victim/support-assignments', { headers: { Authorization: `Bearer ${otherVictim.token}` } });
+  assert.equal(otherVictimRequests.body.assignments.length, 0);
+  assert.equal((await request('/victim/support-assignments', { headers: pendingHeaders })).response.status, 403);
+  assert.equal((await jsonRequest(`/victim/support-assignments/${assignment.body.assignment.id}/consent`, { action: 'accept' }, pendingDoctor.token)).response.status, 403);
+  assert.equal((await jsonRequest(`/victim/support-assignments/${assignment.body.assignment.id}/consent`, { action: 'accept' }, otherVictim.token)).response.status, 404);
   const verifiedCases = await request('/support/cases', { headers: pendingHeaders });
   assert.equal(verifiedCases.response.status, 200);
-  assert.equal(verifiedCases.body.cases.length, 1);
+  assert.equal(verifiedCases.body.cases.length, 0);
+  assert.equal((await request(`/support/cases/${victim.user.id}`, { headers: pendingHeaders })).response.status, 403);
+
+  const acceptedConsent = await jsonRequest(`/victim/support-assignments/${assignment.body.assignment.id}/consent`, { action: 'accept' }, victim.token);
+  assert.equal(acceptedConsent.response.status, 200);
+  assert.equal(acceptedConsent.body.assignment.status, 'ACTIVE');
+  const consentedCases = await request('/support/cases', { headers: pendingHeaders });
+  assert.equal(consentedCases.body.cases.length, 1);
+  assert.equal(consentedCases.body.cases[0].assignment.victim_user_id, victim.user.id);
+
+  const withdrawnConsent = await jsonRequest(`/victim/support-assignments/${assignment.body.assignment.id}/consent`, { action: 'withdraw' }, victim.token);
+  assert.equal(withdrawnConsent.response.status, 200);
+  assert.equal(withdrawnConsent.body.assignment.status, 'WITHDRAWN');
+  assert.equal((await request('/support/cases', { headers: pendingHeaders })).body.cases.length, 0);
+  assert.equal((await request(`/support/cases/${victim.user.id}`, { headers: pendingHeaders })).response.status, 403);
+  assert.equal((await jsonRequest(`/support/cases/${victim.user.id}/interventions`, { support_type: 'FOLLOW_UP', status: 'PLANNED' }, pendingDoctor.token)).response.status, 403);
+
+  const reRequested = await jsonRequest('/admin/support-assignments', {
+    support_user_id: pendingDoctor.user.id,
+    victim_user_id: victim.user.id
+  }, adminLogin.body.token);
+  assert.equal(reRequested.response.status, 200);
+  assert.equal(reRequested.body.assignment.status, 'PENDING');
+  const declinedConsent = await jsonRequest(`/victim/support-assignments/${assignment.body.assignment.id}/consent`, { action: 'decline' }, victim.token);
+  assert.equal(declinedConsent.response.status, 200);
+  assert.equal(declinedConsent.body.assignment.status, 'DECLINED');
+  assert.equal((await request('/support/cases', { headers: pendingHeaders })).body.cases.length, 0);
+  assert.equal((await request(`/support/cases/${victim.user.id}`, { headers: pendingHeaders })).response.status, 403);
+  assert.equal((await jsonRequest(`/support/cases/${victim.user.id}/interventions`, { support_type: 'FOLLOW_UP', status: 'PLANNED' }, pendingDoctor.token)).response.status, 403);
 
   const rejectedDoctor = await signup('DOCTOR', `rejected-review-${Date.now()}`);
   const rejectedHeaders = { Authorization: `Bearer ${rejectedDoctor.token}` };

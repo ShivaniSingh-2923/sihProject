@@ -153,7 +153,7 @@ db.exec(`
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     victim_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     support_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'ENDED')),
+    status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'ACTIVE', 'DECLINED', 'WITHDRAWN', 'ENDED')),
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     UNIQUE (victim_user_id, support_user_id)
@@ -170,6 +170,36 @@ db.exec(`
 
 const sessionColumns = db.prepare('PRAGMA table_info(sessions)').all().map((column) => column.name);
 if (!sessionColumns.includes('last_activity_at')) db.exec('ALTER TABLE sessions ADD COLUMN last_activity_at TEXT');
+
+const supportAssignmentsSql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'support_assignments'").get()?.sql || '';
+if (!supportAssignmentsSql.includes("'PENDING'")) {
+  db.pragma('foreign_keys = OFF');
+  try {
+    db.transaction(() => {
+      db.exec(`
+        CREATE TABLE support_assignments_with_consent (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          victim_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          support_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'ACTIVE', 'DECLINED', 'WITHDRAWN', 'ENDED')),
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          UNIQUE (victim_user_id, support_user_id)
+        );
+        INSERT INTO support_assignments_with_consent (id, victim_user_id, support_user_id, status, created_at, updated_at)
+          SELECT id, victim_user_id, support_user_id,
+            CASE WHEN status = 'ACTIVE' THEN 'PENDING' ELSE status END,
+            created_at, updated_at
+          FROM support_assignments;
+        DROP TABLE support_assignments;
+        ALTER TABLE support_assignments_with_consent RENAME TO support_assignments;
+      `);
+    })();
+  } finally {
+    db.pragma('foreign_keys = ON');
+  }
+  if (db.pragma('foreign_key_check').length > 0) throw new Error('Support assignment consent migration caused foreign-key violations.');
+}
 
 const usersTableSql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'").get()?.sql || '';
 if (!usersTableSql.includes("'ADMIN'")) {

@@ -15,6 +15,7 @@ import VictimCheckinsPage from './pages/VictimCheckinsPage.jsx';
 import SaarthiChatPage from './pages/SaarthiChatPage.jsx';
 import VictimResourcesPage from './pages/VictimResourcesPage.jsx';
 import VictimJournalPage from './pages/VictimJournalPage.jsx';
+import VictimSupportConsentPage from './pages/VictimSupportConsentPage.jsx';
 import DoctorLoginPage from './pages/DoctorLoginPage.jsx';
 import DoctorVerifyPage from './pages/DoctorVerifyPage.jsx';
 import DoctorPendingPage from './pages/DoctorPendingPage.jsx';
@@ -267,6 +268,14 @@ const AppShell = () => {
                     element={
                         <VictimLayout currentPath={currentPath} onNavigate={navigateTo} anonymousId={anonymousId} onLogout={handleLogout}>
                             <VictimJournalPage draft={journalDraft} onDraftChange={updateJournalDraft} />
+                        </VictimLayout>
+                    }
+                />
+                <Route
+                    path="/victim/support-requests"
+                    element={
+                        <VictimLayout currentPath={currentPath} onNavigate={navigateTo} anonymousId={anonymousId} onLogout={handleLogout}>
+                            <VictimSupportConsentPage />
                         </VictimLayout>
                     }
                 />

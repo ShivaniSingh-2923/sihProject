@@ -21,7 +21,7 @@ import { explainAttentionPriority } from './services/explainabilityEngine.js';
 import { buildAlert, ensureAlert, serializeAlert } from './services/alertEngine.js';
 import { createRecommendation } from './services/interventionRecommendationEngine.js';
 import { createIntervention, getIntervention, listInterventions, serializeIntervention, updateIntervention } from './services/interventionTrackingService.js';
-import { createAdminAssignment, getAssignedCases, getAssignment, isSupportUser, serializeAssignment } from './services/supportAccessService.js';
+import { createAdminAssignment, getAssignedCases, getAssignment, getVictimAssignmentRequests, isSupportUser, serializeAssignment, updateVictimAssignmentConsent } from './services/supportAccessService.js';
 import { buildCrisisReply, removePhoneNumbers, suggestsImmediateRisk } from '../shared/saarthiSafety.js';
 import { assessIndirectRisk } from './services/saarthiRiskAssessment.js';
 
@@ -408,6 +408,22 @@ app.get('/api/victim/alerts/:alertId/recommendation', requireUser, roleGuard('VI
   const alert = db.prepare('SELECT * FROM alerts WHERE id = ? AND user_id = ?').get(request.params.alertId, request.user.id);
   if (!alert) return response.status(404).json({ error: 'Alert was not found.' });
   return response.json({ recommendation: createRecommendation(alert) });
+});
+app.get('/api/victim/support-assignments', requireUser, roleGuard('VICTIM'), (request, response) => {
+  return response.json({ assignments: getVictimAssignmentRequests(db, request.user.id) });
+});
+app.post('/api/victim/support-assignments/:assignmentId/consent', requireUser, roleGuard('VICTIM'), (request, response) => {
+  const assignmentId = Number(request.params.assignmentId);
+  if (!Number.isInteger(assignmentId) || assignmentId < 1) return response.status(400).json({ error: 'A valid assignment ID is required.' });
+  const result = updateVictimAssignmentConsent(db, request.user.id, assignmentId, request.body?.action, now());
+  if (result.error) return response.status(result.statusCode).json({ error: result.error });
+  return response.json({
+    assignment: {
+      id: result.assignment.id,
+      status: result.assignment.status,
+      updated_at: result.assignment.updated_at
+    }
+  });
 });
 app.post('/api/admin/support-assignments', requireUser, roleGuard('ADMIN'), (request, response) => {
   const victimUserId = Number(request.body?.victim_user_id);

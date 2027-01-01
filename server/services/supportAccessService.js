@@ -1,4 +1,4 @@
-export const ASSIGNMENT_STATUSES = Object.freeze(['ACTIVE', 'ENDED']);
+export const ASSIGNMENT_STATUSES = Object.freeze(['PENDING', 'ACTIVE', 'DECLINED', 'WITHDRAWN', 'ENDED']);
 
 export const isSupportUser = (user) => user?.role === 'DOCTOR' && user?.doctor_verification_status === 'VERIFIED';
 
@@ -19,6 +19,16 @@ export const getAssignedCases = (database, supportUserId) => database.prepare(`
   ORDER BY a.updated_at DESC, a.id DESC
 `).all(supportUserId);
 
+export const getVictimAssignmentRequests = (database, victimUserId) => database.prepare(`
+  SELECT a.id, a.status, a.created_at, a.updated_at,
+    u.display_name AS doctor_name, dp.specialization
+  FROM support_assignments a
+  JOIN users u ON u.id = a.support_user_id
+  JOIN doctor_profiles dp ON dp.user_id = u.id
+  WHERE a.victim_user_id = ? AND a.status IN ('PENDING', 'ACTIVE', 'DECLINED', 'WITHDRAWN')
+  ORDER BY a.created_at DESC, a.id DESC
+`).all(victimUserId);
+
 export const createAdminAssignment = (database, supportUserId, victimUserId, timestamp) => {
   const supportUser = database.prepare(`
     SELECT u.id
@@ -31,14 +41,43 @@ export const createAdminAssignment = (database, supportUserId, victimUserId, tim
   if (!victim) return { error: 'Victim was not found.' };
   const existing = database.prepare('SELECT * FROM support_assignments WHERE support_user_id = ? AND victim_user_id = ?').get(supportUserId, victimUserId);
   if (existing) {
-    database.prepare("UPDATE support_assignments SET status = 'ACTIVE', updated_at = ? WHERE id = ?").run(timestamp, existing.id);
+    if (existing.status === 'ACTIVE') return { assignment: existing, created: false };
+    database.prepare("UPDATE support_assignments SET status = 'PENDING', created_at = ?, updated_at = ? WHERE id = ?").run(timestamp, timestamp, existing.id);
     return { assignment: database.prepare('SELECT * FROM support_assignments WHERE id = ?').get(existing.id), created: false };
   }
   const result = database.prepare(`
     INSERT INTO support_assignments (victim_user_id, support_user_id, status, created_at, updated_at)
-    VALUES (?, ?, 'ACTIVE', ?, ?)
+    VALUES (?, ?, 'PENDING', ?, ?)
   `).run(victimUserId, supportUserId, timestamp, timestamp);
   return { assignment: database.prepare('SELECT * FROM support_assignments WHERE id = ?').get(result.lastInsertRowid), created: true };
+};
+
+export const updateVictimAssignmentConsent = (database, victimUserId, assignmentId, action, timestamp) => {
+  const transitions = {
+    accept: { from: 'PENDING', to: 'ACTIVE' },
+    decline: { from: 'PENDING', to: 'DECLINED' },
+    withdraw: { from: 'ACTIVE', to: 'WITHDRAWN' }
+  };
+  const transition = transitions[action];
+  if (!transition) return { error: 'A valid consent action is required.', statusCode: 400 };
+  const assignment = database.prepare('SELECT * FROM support_assignments WHERE id = ? AND victim_user_id = ?').get(assignmentId, victimUserId);
+  if (!assignment) return { error: 'Assignment request was not found.', statusCode: 404 };
+  if (assignment.status !== transition.from) return { error: 'This consent action is not available for the current assignment status.', statusCode: 409 };
+  if (action === 'accept') {
+    const availableDoctor = database.prepare(`
+      SELECT u.id
+      FROM users u
+      JOIN doctor_profiles dp ON dp.user_id = u.id
+      WHERE u.id = ? AND u.role = 'DOCTOR' AND u.is_active = 1 AND dp.verification_status = 'VERIFIED'
+    `).get(assignment.support_user_id);
+    if (!availableDoctor) return { error: 'This professional is no longer available for assignment.', statusCode: 409 };
+  }
+  const result = database.prepare(`
+    UPDATE support_assignments SET status = ?, updated_at = ?
+    WHERE id = ? AND victim_user_id = ? AND status = ?
+  `).run(transition.to, timestamp, assignmentId, victimUserId, transition.from);
+  if (result.changes !== 1) return { error: 'This consent action is not available for the current assignment status.', statusCode: 409 };
+  return { assignment: database.prepare('SELECT * FROM support_assignments WHERE id = ?').get(assignmentId) };
 };
 
 export const serializeAssignment = (assignment) => ({

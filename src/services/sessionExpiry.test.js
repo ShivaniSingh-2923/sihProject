@@ -28,3 +28,11 @@ test('session expiry chooses the correct login and only returns to the matching 
     });
     assert.equal(getSessionExpiryReturnPath('VICTIM', '/victim/login'), null);
 });
+
+test('auth flows without a returnTo path do not throw for supported roles', async (t) => {
+    for (const role of ['VICTIM', 'DOCTOR', 'ADMIN']) {
+        await t.test(role, () => {
+            assert.equal(getSessionExpiryReturnPath(role, undefined), null);
+        });
+    }
+});
