@@ -14,6 +14,7 @@ const port = 4300 + Math.floor(Math.random() * 200);
 const baseUrl = `http://localhost:${port}/api`;
 const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'safehaven-pipeline-'));
 const databasePath = path.join(temporaryDirectory, 'safehaven.sqlite');
+const uploadDirectory = path.join(temporaryDirectory, 'uploads');
 
 let serverProcess;
 
@@ -102,7 +103,7 @@ test.before(async () => {
 
   serverProcess = spawn('node', ['server/index.js'], {
     cwd: root,
-    env: { ...process.env, GROQ_API_KEY: '', AUTH_LOGIN_RATE_LIMIT: '100', AUTH_SIGNUP_RATE_LIMIT: '100', SESSION_IDLE_TIMEOUT_MINUTES: '10', PATH: `C:\\Program Files\\nodejs;${process.env.PATH || ''}`, PORT: String(port), DATA_DIR: temporaryDirectory, UPLOAD_DIR: path.join(temporaryDirectory, 'uploads') },
+    env: { ...process.env, GROQ_API_KEY: '', AUTH_LOGIN_RATE_LIMIT: '100', AUTH_SIGNUP_RATE_LIMIT: '100', SESSION_IDLE_TIMEOUT_MINUTES: '10', PATH: `C:\\Program Files\\nodejs;${process.env.PATH || ''}`, PORT: String(port), DATA_DIR: temporaryDirectory, UPLOAD_DIR: uploadDirectory },
     stdio: ['ignore', 'pipe', 'pipe']
   });
   await waitForServer(serverProcess);
@@ -375,18 +376,33 @@ test('only admins can review verification documents and decisions gate support a
   assert.equal(initialAssignmentOptions.body.victims.some((item) => item.user_id === inactiveVictim.user.id), false);
   assert.equal(initialAssignmentOptions.body.doctors.some((item) => item.user_id === pendingDoctor.user.id), false);
 
-  const uploadDocument = async (doctor) => {
+  const uploadDocument = async (doctor, {
+    content = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\nstartxref\n0\n%%EOF\n'),
+    browserMime = 'application/pdf',
+    filename = 'license.pdf'
+  } = {}) => {
     const form = new FormData();
     form.set('license', 'IND-TEST-LICENSE');
     form.set('specialization', 'Trauma Support');
-    form.set('document', new Blob(['%PDF-1.4 verification test'], { type: 'application/pdf' }), 'license.pdf');
+    form.set('document', new Blob([content], { type: browserMime }), filename);
     return fetch(`${baseUrl}/doctor/documents`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${doctor.token}` },
       body: form
     });
   };
-  const uploadedPendingDocument = await uploadDocument(pendingDoctor);
+  const filesBeforeInvalidUpload = fs.readdirSync(uploadDirectory).length;
+  const invalidClaimedPdf = await uploadDocument(pendingDoctor, {
+    content: Buffer.from('<html>not a PDF</html>'),
+    browserMime: 'application/pdf',
+    filename: 'spoofed.pdf'
+  });
+  assert.equal(invalidClaimedPdf.status, 400);
+  assert.equal(fs.readdirSync(uploadDirectory).length, filesBeforeInvalidUpload);
+  const uploadedPendingDocument = await uploadDocument(pendingDoctor, {
+    browserMime: 'image/png',
+    filename: 'license.png'
+  });
   assert.equal(uploadedPendingDocument.status, 201);
 
   const pendingCases = await request('/support/cases', { headers: pendingHeaders });
@@ -399,6 +415,7 @@ test('only admins can review verification documents and decisions gate support a
   const application = applications.body.applications.find((item) => item.user_id === pendingDoctor.user.id);
   assert.ok(application);
   assert.equal(Object.hasOwn(application, 'stored_path'), false);
+  assert.equal(application.mime_type, 'application/pdf');
 
   const deniedAdminList = await request('/admin/verification-applications', { headers: pendingHeaders });
   assert.equal(deniedAdminList.response.status, 403);
@@ -408,9 +425,17 @@ test('only admins can review verification documents and decisions gate support a
   assert.equal(deniedVictimList.response.status, 403);
   const deniedDocument = await fetch(`${baseUrl}/admin/verification-documents/${application.document_id}`, { headers: pendingHeaders });
   assert.equal(deniedDocument.status, 403);
+  const documentDatabase = new Database(databasePath);
+  documentDatabase.prepare('UPDATE verification_documents SET mime_type = ? WHERE id = ?').run('text/html', application.document_id);
+  documentDatabase.close();
   const adminDocument = await fetch(`${baseUrl}/admin/verification-documents/${application.document_id}`, { headers: adminHeaders });
   assert.equal(adminDocument.status, 200);
   assert.equal((await adminDocument.text()).startsWith('%PDF-1.4'), true);
+  assert.equal(adminDocument.headers.get('content-type'), 'application/pdf');
+  assert.match(adminDocument.headers.get('content-disposition'), /attachment; filename="verification-document\.pdf"/);
+  assert.equal(adminDocument.headers.get('cache-control'), 'private, no-store');
+  assert.equal(adminDocument.headers.get('x-content-type-options'), 'nosniff');
+  assert.match(adminDocument.headers.get('content-security-policy'), /sandbox/);
 
   const approve = await jsonRequest(`/admin/verification-applications/${pendingDoctor.user.id}/review`, { status: 'VERIFIED', note: 'Credentials checked.' }, adminLogin.body.token);
   assert.equal(approve.response.status, 200);

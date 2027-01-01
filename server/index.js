@@ -7,6 +7,7 @@ import express from 'express';
 import cors from 'cors';
 import multer from 'multer';
 import { createAuthRateLimiter } from './authRateLimit.js';
+import { detectVerificationDocumentType } from './services/verificationDocumentType.js';
 import { db, now } from './db.js';
 import { validateAndStructureAnswers } from './questionnaire.js';
 import { CHECKIN_QUESTIONNAIRE_VERSION, validateAndStructureCheckin, validateCheckinNote } from './checkinQuestionnaire.js';
@@ -51,11 +52,7 @@ app.use(express.json({ limit: '100kb' }));
 
 const upload = multer({
   dest: uploadDirectory,
-  limits: { fileSize: 5 * 1024 * 1024 },
-  fileFilter: (_request, file, callback) => {
-    const allowedTypes = ['application/pdf', 'image/jpeg', 'image/png'];
-    callback(null, allowedTypes.includes(file.mimetype));
-  }
+  limits: { fileSize: 5 * 1024 * 1024 }
 });
 
 const hash = (value) => crypto.createHash('sha256').update(value).digest('hex');
@@ -583,17 +580,27 @@ app.get('/api/admin/verification-applications', requireUser, roleGuard('ADMIN'),
 app.get('/api/admin/verification-documents/:documentId', requireUser, roleGuard('ADMIN'), (request, response) => {
   const documentId = Number(request.params.documentId);
   if (!Number.isInteger(documentId) || documentId < 1) return response.status(400).json({ error: 'A valid document ID is required.' });
-  const document = db.prepare('SELECT stored_path, mime_type FROM verification_documents WHERE id = ?').get(documentId);
+  const document = db.prepare('SELECT stored_path FROM verification_documents WHERE id = ?').get(documentId);
   if (!document) return response.status(404).json({ error: 'Verification document was not found.' });
   const filePath = path.resolve(uploadDirectory, path.basename(document.stored_path));
   if (!fs.existsSync(filePath)) return response.status(404).json({ error: 'Verification document file is unavailable.' });
-  return response.sendFile(filePath, {
-    headers: {
-      'Content-Type': document.mime_type,
-      'Content-Disposition': 'inline',
+  let fileContents;
+  try {
+    fileContents = fs.readFileSync(filePath);
+  } catch {
+    return response.status(404).json({ error: 'Verification document file is unavailable.' });
+  }
+  const detectedType = detectVerificationDocumentType(fileContents);
+  if (!detectedType) return response.status(404).json({ error: 'Verification document file is unavailable.' });
+  return response
+    .set({
+      'Content-Type': detectedType.mimeType,
+      'Content-Disposition': `attachment; filename="verification-document.${detectedType.extension}"`,
+      'Cache-Control': 'private, no-store',
+      'Content-Security-Policy': "sandbox; default-src 'none';",
       'X-Content-Type-Options': 'nosniff'
-    }
-  });
+    })
+    .send(fileContents);
 });
 
 app.post('/api/admin/verification-applications/:userId/review', requireUser, roleGuard('ADMIN'), (request, response) => {
@@ -627,12 +634,24 @@ app.post('/api/doctor/documents', requireUser, roleGuard('DOCTOR'), upload.singl
   const license = String(request.body.license || '').trim();
   const specialization = String(request.body.specialization || '').trim();
   if (!license || !specialization) { fs.rmSync(request.file.path, { force: true }); return response.status(400).json({ error: 'License number and specialization are required.' }); }
+  let fileContents;
+  try {
+    fileContents = fs.readFileSync(request.file.path);
+  } catch {
+    fs.rmSync(request.file.path, { force: true });
+    return response.status(500).json({ error: 'Unable to read the uploaded verification document.' });
+  }
+  const documentType = detectVerificationDocumentType(fileContents);
+  if (!documentType) {
+    fs.rmSync(request.file.path, { force: true });
+    return response.status(400).json({ error: 'The uploaded file must contain a valid PDF, JPG, or PNG document.' });
+  }
   const timestamp = now();
   const profile = db.prepare('SELECT * FROM doctor_profiles WHERE user_id = ?').get(request.user.id);
   db.transaction(() => {
     db.prepare('UPDATE doctor_profiles SET license_number = ?, specialization = ?, verification_status = \'PENDING\', updated_at = ? WHERE id = ?').run(license, specialization, timestamp, profile.id);
     db.prepare(`INSERT INTO verification_documents (doctor_profile_id, document_type, stored_path, original_filename, mime_type, uploaded_at) VALUES (?, ?, ?, ?, ?, ?)`)
-      .run(profile.id, 'LICENSE_AND_ID', request.file.filename, request.file.originalname, request.file.mimetype, timestamp);
+      .run(profile.id, 'LICENSE_AND_ID', request.file.filename, request.file.originalname, documentType.mimeType, timestamp);
   })();
   return response.status(201).json(getDoctorPayload(request.user));
 });
