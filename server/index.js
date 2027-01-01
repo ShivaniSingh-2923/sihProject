@@ -443,6 +443,45 @@ app.post('/api/victim/interventions', requireUser, roleGuard('VICTIM'), (request
   if (result.error) return response.status(400).json({ error: result.error });
   return response.status(result.created === false ? 200 : 201).json({ intervention: serializeIntervention(result.record), created: result.created !== false });
 });
+app.post('/api/victim/journal', requireUser, roleGuard('VICTIM'), (request, response) => {
+  const title = typeof request.body?.title === 'string' ? request.body.title.trim() : '';
+  const body = typeof request.body?.body === 'string' ? request.body.body.trim() : '';
+  if (!body) return response.status(400).json({ error: 'Journal entry text is required.' });
+  if (title.length > 200) return response.status(400).json({ error: 'The journal title must be 200 characters or fewer.' });
+  if (body.length > 10000) return response.status(400).json({ error: 'The journal entry must be 10,000 characters or fewer.' });
+
+  const timestamp = now();
+  const result = db.prepare(`
+    INSERT INTO journal_entries (user_id, title, body, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?)
+  `).run(request.user.id, title || null, body, timestamp, timestamp);
+  const entry = db.prepare('SELECT * FROM journal_entries WHERE id = ? AND user_id = ?').get(result.lastInsertRowid, request.user.id);
+  return response.status(201).json({
+    entry: {
+      id: entry.id,
+      title: entry.title,
+      body: entry.body,
+      created_at: entry.created_at,
+      updated_at: entry.updated_at
+    }
+  });
+});
+app.get('/api/victim/journal', requireUser, roleGuard('VICTIM'), (request, response) => {
+  const entries = db.prepare(`
+    SELECT id, title, body, created_at, updated_at
+    FROM journal_entries
+    WHERE user_id = ?
+    ORDER BY created_at DESC, id DESC
+  `).all(request.user.id);
+  return response.json({ entries });
+});
+app.delete('/api/victim/journal/:entryId', requireUser, roleGuard('VICTIM'), (request, response) => {
+  const entryId = Number(request.params.entryId);
+  if (!Number.isInteger(entryId) || entryId < 1) return response.status(400).json({ error: 'A valid journal entry ID is required.' });
+  const result = db.prepare('DELETE FROM journal_entries WHERE id = ? AND user_id = ?').run(entryId, request.user.id);
+  if (result.changes === 0) return response.status(404).json({ error: 'Journal entry was not found.' });
+  return response.status(204).end();
+});
 app.get('/api/victim/interventions', requireUser, roleGuard('VICTIM'), (request, response) => {
   return response.json({ interventions: listInterventions(db, request.user.id).map(serializeIntervention) });
 });

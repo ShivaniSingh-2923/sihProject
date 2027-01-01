@@ -38,6 +38,9 @@ export const getVictimAttentionPriorityExplanation = () => request('/victim/atte
 export const getVictimAlerts = () => request('/victim/alerts');
 export const getVictimAlertRecommendation = (alertId) => request(`/victim/alerts/${alertId}/recommendation`);
 export const getVictimInterventions = () => request('/victim/interventions');
+export const getVictimJournalEntries = () => request('/victim/journal');
+export const createVictimJournalEntry = ({ title, body }) => request('/victim/journal', { method: 'POST', body: JSON.stringify({ title, body }) });
+export const deleteVictimJournalEntry = (entryId) => request(`/victim/journal/${entryId}`, { method: 'DELETE' });
 export const createSupportAssignment = (victimUserId) => request('/support/assignments', { method: 'POST', body: JSON.stringify({ victim_user_id: victimUserId }) });
 export const getSupportCases = () => request('/support/cases');
 export const getSupportCase = (victimUserId) => request(`/support/cases/${victimUserId}`);

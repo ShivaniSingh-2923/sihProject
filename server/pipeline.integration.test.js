@@ -140,6 +140,50 @@ test('pending, unassigned, and non-doctor support access is denied', async () =>
   assert.equal(nonDoctor.response.status, 403);
 });
 
+test('journal entries are isolated to the owning victim and inaccessible to support staff', async () => {
+  const victimOne = await signup('VICTIM', `journal-one-${Date.now()}`);
+  const victimTwo = await signup('VICTIM', `journal-two-${Date.now()}`);
+  const doctor = await signup('DOCTOR', `journal-doctor-${Date.now()}`);
+
+  const createdOne = await jsonRequest('/victim/journal', { title: 'First reflection', body: 'Private entry one.' }, victimOne.token);
+  assert.equal(createdOne.response.status, 201);
+
+  const createdTwo = await jsonRequest('/victim/journal', { title: 'Second reflection', body: 'Private entry two.' }, victimTwo.token);
+  assert.equal(createdTwo.response.status, 201);
+
+  const victimOneHeaders = { Authorization: `Bearer ${victimOne.token}` };
+  const victimOneList = await request('/victim/journal', { headers: victimOneHeaders });
+  assert.equal(victimOneList.response.status, 200);
+  assert.deepEqual(victimOneList.body.entries.map((entry) => entry.id), [createdOne.body.entry.id]);
+
+  const victimTwoList = await request('/victim/journal', { headers: { Authorization: `Bearer ${victimTwo.token}` } });
+  assert.equal(victimTwoList.response.status, 200);
+  assert.deepEqual(victimTwoList.body.entries.map((entry) => entry.id), [createdTwo.body.entry.id]);
+
+  const crossOwnerDelete = await request(`/victim/journal/${createdTwo.body.entry.id}`, {
+    method: 'DELETE',
+    headers: victimOneHeaders
+  });
+  assert.equal(crossOwnerDelete.response.status, 404);
+
+  const doctorHeaders = { Authorization: `Bearer ${doctor.token}` };
+  const doctorCreate = await jsonRequest('/victim/journal', { title: 'Doctor entry', body: 'Should not be allowed.' }, doctor.token);
+  assert.equal(doctorCreate.response.status, 403);
+  const doctorList = await request('/victim/journal', { headers: doctorHeaders });
+  assert.equal(doctorList.response.status, 403);
+  const doctorDelete = await request(`/victim/journal/${createdOne.body.entry.id}`, { method: 'DELETE', headers: doctorHeaders });
+  assert.equal(doctorDelete.response.status, 403);
+
+  const deleted = await request(`/victim/journal/${createdOne.body.entry.id}`, {
+    method: 'DELETE',
+    headers: victimOneHeaders
+  });
+  assert.equal(deleted.response.status, 204);
+  const afterDelete = await request('/victim/journal', { headers: victimOneHeaders });
+  assert.equal(afterDelete.response.status, 200);
+  assert.equal(afterDelete.body.entries.length, 0);
+});
+
 test('Doctor sessions page contains no fabricated session data', () => {
   const sessionsPage = fs.readFileSync(path.join(root, 'src/pages/DoctorSessionsPage.jsx'), 'utf8');
   assert.doesNotMatch(sessionsPage, /#SA-8492|Thank you Doctor|Type a clinical response|Connected/);

@@ -275,7 +275,7 @@ const VictimHomePage = ({ onNavigate, anonymousId, baseline }) => {
                             Express your thoughts safely
                         </h4>
                         <p className="text-xs text-charcoal-muted leading-relaxed">
-                            Write reflections locally in this browser session. Entries are not saved to the server and are lost on refresh.
+                            Write and manage private reflections saved to your account.
                         </p>
                     </div>
                     <button 

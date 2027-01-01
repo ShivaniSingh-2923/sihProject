@@ -157,6 +157,14 @@ db.exec(`
     updated_at TEXT NOT NULL,
     UNIQUE (victim_user_id, support_user_id)
   );
+  CREATE TABLE IF NOT EXISTS journal_entries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title TEXT,
+    body TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
 `);
 
 const interventionColumns = db.prepare('PRAGMA table_info(interventions)').all().map((column) => column.name);
