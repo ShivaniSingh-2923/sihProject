@@ -1,5 +1,28 @@
 import { useState, useEffect, useRef } from 'react';
 import { sendSaarthiMessage } from '../services/api';
+import { suggestsImmediateRisk } from '../../shared/saarthiSafety.js';
+import { CRISIS_CONTACTS } from '../../shared/crisisContacts.js';
+
+const CrisisSupportNotice = ({ onOpenSOS }) => (
+    <div className="m-4 p-4 rounded-card border border-terracotta/30 bg-terracotta-light/40" role="alert">
+        <h4 className="text-sm font-bold text-charcoal">Crisis support is available now</h4>
+        <p className="text-xs text-charcoal-muted mt-1">If you are in immediate danger or cannot stay safe, contact emergency services or a helpline below.</p>
+        <div className="mt-3 flex flex-col gap-2 text-xs">
+            {CRISIS_CONTACTS.map((contact) => (
+                <a key={contact.href} href={contact.href} className="font-bold text-terracotta underline">
+                    {contact.name}: {contact.number}
+                </a>
+            ))}
+        </div>
+        <button
+            type="button"
+            onClick={onOpenSOS}
+            className="mt-3 bg-terracotta text-white font-bold text-xs px-4 py-2.5 rounded-pill"
+        >
+            Open app Emergency SOS
+        </button>
+    </div>
+);
 
 const SaarthiChatPage = () => {
     const [messages, setMessages] = useState([
@@ -11,6 +34,8 @@ const SaarthiChatPage = () => {
     ]);
     const [input, setInput] = useState('');
     const [isLoading, setIsLoading] = useState(false);
+    const [hasAcknowledgedNotice, setHasAcknowledgedNotice] = useState(false);
+    const [showCrisisSupport, setShowCrisisSupport] = useState(false);
     const messagesEndRef = useRef(null);
 
     const scrollToBottom = () => {
@@ -22,8 +47,10 @@ const SaarthiChatPage = () => {
     }, [messages, isLoading]);
 
     const handleSend = async (textToSend) => {
+        if (!hasAcknowledgedNotice) return;
         const query = textToSend || input;
         if (!query.trim()) return;
+        if (suggestsImmediateRisk(query)) setShowCrisisSupport(true);
 
         const userMsg = { sender: 'user', text: query, time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) };
         setMessages(prev => [...prev, userMsg]);
@@ -31,13 +58,15 @@ const SaarthiChatPage = () => {
         setIsLoading(true);
 
         try {
-            const { reply } = await sendSaarthiMessage(query);
+            const { reply, crisisSupport } = await sendSaarthiMessage(query);
+            if (crisisSupport) setShowCrisisSupport(true);
             setMessages(prev => [
                 ...prev,
                 { sender: 'saarthi', text: reply, time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }
             ]);
         } catch (err) {
             console.error("Saarthi chat error:", err);
+            setShowCrisisSupport(true);
             setMessages(prev => [
                 ...prev,
                 { sender: 'saarthi', text: "I'm having a little trouble responding right now, but I'm still here with you. Please try again in a moment.", time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }
@@ -49,6 +78,20 @@ const SaarthiChatPage = () => {
 
     return (
         <div className="bg-sand-card rounded-card border border-sand-border shadow-soft flex flex-col h-[650px] overflow-hidden">
+            {!hasAcknowledgedNotice && (
+                <div className="m-4 p-4 rounded-card border border-sand-border bg-sand" role="region" aria-label="Saarthi chat notice">
+                    <p className="text-xs text-charcoal leading-relaxed">
+                        <strong>Before your first message:</strong> chats are sent to <strong>Groq, an outside AI service</strong>. Saarthi is not a therapist or emergency service. It can provide general support, but it cannot provide clinical care or guarantee safety.
+                    </p>
+                    <button
+                        type="button"
+                        onClick={() => setHasAcknowledgedNotice(true)}
+                        className="mt-3 bg-terracotta text-white font-bold text-xs px-4 py-2.5 rounded-pill"
+                    >
+                        I understand — continue
+                    </button>
+                </div>
+            )}
             {/* Chat Header */}
             <div className="p-4 border-b border-sand-border bg-sand/60 flex items-center justify-between">
                 <div className="flex items-center gap-3">
@@ -59,7 +102,7 @@ const SaarthiChatPage = () => {
                         <h3 className="font-fraunces font-bold text-charcoal text-lg">Saarthi AI Companion</h3>
                         <div className="flex items-center gap-2 text-[11px] text-sage-dark font-medium">
                             <span className="w-2 h-2 rounded-full bg-sage"></span>
-                            <span>Trauma-informed • Zero Data Logging</span>
+                            <span>Trauma-informed AI companion</span>
                         </div>
                     </div>
                 </div>
@@ -68,6 +111,7 @@ const SaarthiChatPage = () => {
                 <div className="hidden sm:flex items-center gap-2">
                     <button 
                         onClick={() => handleSend("Can you guide me through a quick 5-4-3-2-1 grounding exercise?")}
+                        disabled={!hasAcknowledgedNotice}
                         className="text-xs bg-sand hover:bg-sand-hover text-charcoal px-3 py-1.5 rounded-pill border border-sand-border transition-colors font-medium"
                     >
                         🧘 5-4-3-2-1 Grounding
@@ -77,6 +121,9 @@ const SaarthiChatPage = () => {
 
             {/* Messages Body */}
             <div className="flex-1 p-4 md:p-6 overflow-y-auto space-y-4">
+                {showCrisisSupport && (
+                    <CrisisSupportNotice onOpenSOS={() => window.dispatchEvent(new CustomEvent('open-sos'))} />
+                )}
                 {messages.map((m, idx) => (
                     <div 
                         key={idx} 
@@ -123,6 +170,7 @@ const SaarthiChatPage = () => {
                     <button 
                         key={prompt}
                         onClick={() => handleSend(prompt)}
+                        disabled={!hasAcknowledgedNotice}
                         className="whitespace-nowrap px-3 py-1 rounded-pill bg-sand-card border border-sand-border hover:bg-terracotta-light hover:text-terracotta transition-colors text-charcoal-muted"
                     >
                         {prompt}
@@ -137,6 +185,7 @@ const SaarthiChatPage = () => {
             >
                 <input
                     type="text"
+                    disabled={!hasAcknowledgedNotice}
                     value={input}
                     onChange={(e) => setInput(e.target.value)}
                     placeholder="Share what's on your mind... (Press Enter)"
@@ -144,7 +193,7 @@ const SaarthiChatPage = () => {
                 />
                 <button
                     type="submit"
-                    disabled={!input.trim() || isLoading}
+                    disabled={!hasAcknowledgedNotice || !input.trim() || isLoading}
                     className="bg-terracotta hover:bg-terracotta-hover disabled:opacity-50 text-white font-bold px-5 py-3 rounded-pill text-xs transition-colors"
                 >
                     Send

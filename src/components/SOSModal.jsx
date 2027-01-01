@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { CRISIS_CONTACTS } from '../../shared/crisisContacts.js';
 
 const SOSModal = ({ isOpen, onClose }) => {
     const [breatheState, setBreatheState] = useState("Inhale (4s)");
@@ -84,35 +85,14 @@ const SOSModal = ({ isOpen, onClose }) => {
 
                 {/* Helpline List */}
                 <div className="space-y-3">
-                    <a href="tel:988" className="block p-3.5 bg-sand rounded-input border border-sand-border hover:border-terracotta transition-all">
+                    {CRISIS_CONTACTS.map((contact) => (
+                    <a key={contact.href} href={contact.href} className="block p-3.5 bg-sand rounded-input border border-sand-border hover:border-terracotta transition-all">
                         <div className="flex justify-between items-center">
-                            <div>
-                                <div className="font-bold text-sm text-charcoal">988 Suicide & Crisis Lifeline</div>
-                                <div className="text-xs text-charcoal-muted">24/7 Free & Confidential Call or Text</div>
-                            </div>
-                            <span className="font-fraunces font-bold text-terracotta text-lg">988</span>
+                            <span className="font-bold text-sm text-charcoal">{contact.name}</span>
+                            <span className="font-fraunces font-bold text-terracotta text-sm">{contact.number}</span>
                         </div>
                     </a>
-
-                    <a href="tel:18007997233" className="block p-3.5 bg-sand rounded-input border border-sand-border hover:border-terracotta transition-all">
-                        <div className="flex justify-between items-center">
-                            <div>
-                                <div className="font-bold text-sm text-charcoal">National Domestic Violence Hotline</div>
-                                <div className="text-xs text-charcoal-muted">Call 1-800-799-SAFE or Text "START" to 88788</div>
-                            </div>
-                            <span className="font-fraunces font-bold text-terracotta text-sm">1-800-799-7233</span>
-                        </div>
-                    </a>
-
-                    <a href="tel:18006564673" className="block p-3.5 bg-sand rounded-input border border-sand-border hover:border-terracotta transition-all">
-                        <div className="flex justify-between items-center">
-                            <div>
-                                <div className="font-bold text-sm text-charcoal">RAINN Sexual Assault Hotline</div>
-                                <div className="text-xs text-charcoal-muted">24/7 Confidential support</div>
-                            </div>
-                            <span className="font-fraunces font-bold text-terracotta text-sm">1-800-656-4673</span>
-                        </div>
-                    </a>
+                    ))}
                 </div>
 
                 <div className="mt-6 text-center">

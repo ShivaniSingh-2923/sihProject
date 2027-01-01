@@ -84,23 +84,26 @@ postcss.config.js   Tailwind/autoprefixer pipeline
   which is what makes `npm run build` produce an optimized, deployable
   `dist/` folder.
 
-## Saarthi AI chat (Gemini) — API key
+## Saarthi AI chat (Groq) — API key
 
-`src/pages/SaarthiChatPage.jsx` calls the Gemini API directly from the
-browser, exactly like the original prototype did. The only change is
-that the (previously hardcoded, empty) API key now reads from an
-environment variable so you can supply one without editing source:
+Saarthi chat calls the server-side `/api/saarthi/chat` endpoint. The server
+forwards victim messages to Groq's chat-completions API using `GROQ_API_KEY`.
+The key is not exposed to the browser.
 
 ```bash
 cp .env.example .env
-# then edit .env and set VITE_GEMINI_API_KEY=your-key-here
+# then edit .env and set GROQ_API_KEY=your-key-here
 ```
 
-For a real deployment you'll want to move this call behind a small
-backend/serverless proxy instead of calling Gemini from the client
-with an exposed key — the component is already isolated in one file
-(`SaarthiChatPage.jsx`), so swapping the `fetch` call for a call to
-your own `/api/chat` endpoint is a self-contained change.
+The chat UI tells users before their first message that messages are sent to
+Groq, an outside AI service. Saarthi is not a therapist or emergency service.
+The server checks messages for direct safety phrases locally and uses a
+separate Groq classification check for possible indirect risk. If that check
+fails, local phrase detection remains active. AI-generated replies are filtered
+for phone-like numbers; crisis contact numbers are supplied by the app only.
+India crisis contacts are maintained centrally in
+[`shared/crisisContacts.js`](./shared/crisisContacts.js) and appear as tappable
+telephone links in the Emergency SOS modal and Saarthi chat.
 
 ## Onboarding persistence
 

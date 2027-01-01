@@ -20,6 +20,8 @@ import { buildAlert, ensureAlert, serializeAlert } from './services/alertEngine.
 import { createRecommendation } from './services/interventionRecommendationEngine.js';
 import { createIntervention, getIntervention, listInterventions, serializeIntervention, updateIntervention } from './services/interventionTrackingService.js';
 import { createSelfAssignment, getAssignedCases, getAssignment, isSupportUser, serializeAssignment } from './services/supportAccessService.js';
+import { buildCrisisReply, removePhoneNumbers, suggestsImmediateRisk } from '../shared/saarthiSafety.js';
+import { assessIndirectRisk } from './services/saarthiRiskAssessment.js';
 
 dotenv.config({ path: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.env') });
 
@@ -534,7 +536,7 @@ app.post('/api/doctor/documents', requireUser, roleGuard('DOCTOR'), upload.singl
 app.get('/api/doctor/verification-status', requireUser, roleGuard('DOCTOR'), (request, response) => response.json(getDoctorPayload(request.user)));
 
 
-const SAARTHI_SYSTEM_PROMPT = "You are Saarthi, a compassionate, trauma-informed survivor support AI companion. Your tone is warm, gentle, empathetic, non-judgmental, and validating. You offer grounding exercises (like 5-4-3-2-1 technique or box breathing) when the user seems anxious. Never give medical diagnoses. Keep responses soothing and concise (2-4 gentle sentences). Always reply in the same language and style the user writes in — if they write in English, reply in English; if they write in Hindi, reply in Hindi; if they write in Hinglish (mixed Hindi-English), reply in natural Hinglish the same way. Never switch languages on your own or mix in a language the user didn't use.";
+const SAARTHI_SYSTEM_PROMPT = "You are Saarthi, a compassionate, trauma-informed survivor support AI companion. Your tone is warm, gentle, empathetic, non-judgmental, and validating. You offer grounding exercises (like 5-4-3-2-1 technique or box breathing) when the user seems anxious. Never give medical diagnoses. Keep responses soothing and concise (2-4 gentle sentences). Always reply in the same language and style the user writes in — if they write in English, reply in English; if they write in Hindi, reply in Hindi; if they write in Hinglish (mixed Hindi-English), reply in natural Hinglish the same way. Never switch languages on your own or mix in a language the user didn't use. Never provide or repeat any phone number, emergency contact number, or numeric contact detail. If a user needs urgent help, direct them to the crisis contacts displayed by the app without stating any number.";
 const GROQ_MODEL = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
 
 app.post('/api/saarthi/chat', requireUser, roleGuard('VICTIM'), async (request, response) => {
@@ -542,10 +544,26 @@ app.post('/api/saarthi/chat', requireUser, roleGuard('VICTIM'), async (request, 
   if (!message) return response.status(400).json({ error: 'A message is required.' });
   if (message.length > 4000) return response.status(400).json({ error: 'Message is too long.' });
 
+  if (suggestsImmediateRisk(message)) {
+    return response.json({
+      reply: buildCrisisReply(message),
+      crisisSupport: true
+    });
+  }
+
   const apiKey = process.env.GROQ_API_KEY;
   if (!apiKey) {
     console.error('Saarthi chat: GROQ_API_KEY is not configured on the server.');
     return response.status(503).json({ error: 'Saarthi is temporarily unavailable. Please try again later.' });
+  }
+
+  const indirectRisk = await assessIndirectRisk({ message, apiKey, model: GROQ_MODEL });
+  if (indirectRisk.error) console.warn('Saarthi risk assessment unavailable; keyword detection remains active:', indirectRisk.error);
+  if (indirectRisk.risk) {
+    return response.json({
+      reply: buildCrisisReply(message),
+      crisisSupport: true
+    });
   }
 
   const controller = new AbortController();
@@ -581,7 +599,7 @@ app.post('/api/saarthi/chat', requireUser, roleGuard('VICTIM'), async (request, 
       console.error('Saarthi chat: empty/malformed Groq response', JSON.stringify(data).slice(0, 500));
       return response.status(502).json({ error: 'Saarthi could not respond right now. Please try again.' });
     }
-    return response.json({ reply });
+    return response.json({ reply: removePhoneNumbers(reply) });
   } catch (error) {
     if (error.name === 'AbortError') return response.status(504).json({ error: 'Saarthi took too long to respond. Please try again.' });
     console.error('Saarthi chat: unexpected error', error);

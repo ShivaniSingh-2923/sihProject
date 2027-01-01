@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
+import { CRISIS_CONTACTS } from '../shared/crisisContacts.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const port = 4300 + Math.floor(Math.random() * 200);
@@ -65,7 +66,7 @@ const waitForServer = (child) => new Promise((resolve, reject) => {
 test.before(async () => {
   serverProcess = spawn('node', ['server/index.js'], {
     cwd: root,
-    env: { ...process.env, PATH: `C:\\Program Files\\nodejs;${process.env.PATH || ''}`, PORT: String(port), DATA_DIR: temporaryDirectory, UPLOAD_DIR: path.join(temporaryDirectory, 'uploads') },
+    env: { ...process.env, GROQ_API_KEY: '', PATH: `C:\\Program Files\\nodejs;${process.env.PATH || ''}`, PORT: String(port), DATA_DIR: temporaryDirectory, UPLOAD_DIR: path.join(temporaryDirectory, 'uploads') },
     stdio: ['ignore', 'pipe', 'pipe']
   });
   await waitForServer(serverProcess);
@@ -187,4 +188,20 @@ test('journal entries are isolated to the owning victim and inaccessible to supp
 test('Doctor sessions page contains no fabricated session data', () => {
   const sessionsPage = fs.readFileSync(path.join(root, 'src/pages/DoctorSessionsPage.jsx'), 'utf8');
   assert.doesNotMatch(sessionsPage, /#SA-8492|Thank you Doctor|Type a clinical response|Connected/);
+});
+
+test('Saarthi returns app-owned crisis support for risk language before Groq availability', async () => {
+  const victim = await signup('VICTIM', `safety-${Date.now()}`);
+  const result = await jsonRequest('/saarthi/chat', { message: 'मुझे अब और नहीं जीना' }, victim.token);
+  assert.equal(result.response.status, 200);
+  assert.equal(result.body.crisisSupport, true);
+  assert.match(result.body.reply, /मुझे अफ़सोस/u);
+  for (const contact of CRISIS_CONTACTS) assert.ok(result.body.reply.includes(contact.number));
+});
+
+test('Saarthi ordinary chat failure is returned safely and still has no AI reply', async () => {
+  const victim = await signup('VICTIM', `groq-failure-${Date.now()}`);
+  const result = await jsonRequest('/saarthi/chat', { message: 'Please help me ground myself.' }, victim.token);
+  assert.equal([502, 503, 504].includes(result.response.status), true);
+  assert.equal(typeof result.body.error, 'string');
 });
