@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+    createAdminSupportAssignment,
     getAdminVerificationApplications,
     getAdminVerificationDocument,
+    getAdminSupportAssignmentOptions,
     reviewAdminVerificationApplication
 } from '../services/api.js';
 
@@ -13,6 +15,14 @@ const AdminVerificationPage = ({ onLogout }) => {
     const [error, setError] = useState('');
     const [preview, setPreview] = useState(null);
     const previewUrl = useRef(null);
+    const [assignmentOptions, setAssignmentOptions] = useState({ victims: [], doctors: [] });
+    const [isLoadingAssignmentOptions, setIsLoadingAssignmentOptions] = useState(true);
+    const [selectedVictimId, setSelectedVictimId] = useState('');
+    const [selectedDoctorId, setSelectedDoctorId] = useState('');
+    const [isAssigning, setIsAssigning] = useState(false);
+    const [assignmentError, setAssignmentError] = useState('');
+    const [assignmentOptionsError, setAssignmentOptionsError] = useState('');
+    const [assignmentNotice, setAssignmentNotice] = useState('');
 
     const loadApplications = async () => {
         setError('');
@@ -26,8 +36,24 @@ const AdminVerificationPage = ({ onLogout }) => {
         }
     };
 
+    const loadAssignmentOptions = async () => {
+        setAssignmentOptionsError('');
+        try {
+            const payload = await getAdminSupportAssignmentOptions();
+            setAssignmentOptions({
+                victims: payload.victims || [],
+                doctors: payload.doctors || []
+            });
+        } catch (loadError) {
+            setAssignmentOptionsError(loadError.message);
+        } finally {
+            setIsLoadingAssignmentOptions(false);
+        }
+    };
+
     useEffect(() => {
         loadApplications();
+        loadAssignmentOptions();
         return () => {
             if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
         };
@@ -66,6 +92,31 @@ const AdminVerificationPage = ({ onLogout }) => {
         }
     };
 
+    const assignVictim = async (event) => {
+        event.preventDefault();
+        const selectedVictim = assignmentOptions.victims.find((victim) => String(victim.user_id) === selectedVictimId);
+        if (!selectedVictim || !selectedDoctorId) {
+            setAssignmentError('Select an active victim and a verified doctor.');
+            return;
+        }
+        setAssignmentError('');
+        setAssignmentNotice('');
+        setIsAssigning(true);
+        try {
+            await createAdminSupportAssignment({
+                supportUserId: Number(selectedDoctorId),
+                victimUserId: Number(selectedVictimId)
+            });
+            setAssignmentNotice(`Assignment saved for ${selectedVictim.anonymous_user_id}.`);
+            setSelectedVictimId('');
+            setSelectedDoctorId('');
+        } catch (assignError) {
+            setAssignmentError(assignError.message);
+        } finally {
+            setIsAssigning(false);
+        }
+    };
+
     return (
         <main className="min-h-screen bg-sand px-4 py-8">
             <div className="max-w-5xl mx-auto space-y-6">
@@ -79,6 +130,65 @@ const AdminVerificationPage = ({ onLogout }) => {
                 </header>
 
                 {error && <p className="p-3 bg-terracotta-light text-terracotta rounded-input text-sm font-bold" role="alert">{error}</p>}
+
+                <section className="bg-sand-card p-6 rounded-card border border-sand-border shadow-soft space-y-4">
+                    <div>
+                        <h2 className="font-fraunces text-xl font-bold text-charcoal">Assign a victim to a verified doctor</h2>
+                        <p className="text-xs text-charcoal-muted mt-1">Victims are identified here only by their anonymous ID. Journal entries and chats are not accessed.</p>
+                    </div>
+                    {assignmentError && <p className="p-3 bg-terracotta-light text-terracotta rounded-input text-sm font-bold" role="alert">{assignmentError}</p>}
+                    {assignmentOptionsError && <p className="p-3 bg-terracotta-light text-terracotta rounded-input text-sm font-bold" role="alert">{assignmentOptionsError}</p>}
+                    {assignmentNotice && <p className="p-3 bg-sage-light text-sage-dark rounded-input text-sm font-bold" role="status">{assignmentNotice}</p>}
+                    {isLoadingAssignmentOptions ? (
+                        <p className="text-sm text-charcoal-muted">Loading assignment options...</p>
+                    ) : assignmentOptionsError ? (
+                        <button type="button" onClick={loadAssignmentOptions} className="text-sm font-bold text-terracotta hover:underline">Retry loading assignment options</button>
+                    ) : assignmentOptions.victims.length === 0 ? (
+                        <p className="text-sm text-charcoal-muted">No active victims are available for assignment.</p>
+                    ) : assignmentOptions.doctors.length === 0 ? (
+                        <p className="text-sm text-charcoal-muted">No active verified doctors are available for assignment.</p>
+                    ) : (
+                        <form onSubmit={assignVictim} className="grid gap-4 md:grid-cols-2">
+                            <label className="text-xs font-bold text-charcoal">
+                                Victim (anonymous ID)
+                                <select
+                                    value={selectedVictimId}
+                                    onChange={(event) => setSelectedVictimId(event.target.value)}
+                                    required
+                                    className="mt-1 w-full bg-sand border border-sand-border rounded-input p-3 text-sm font-normal"
+                                >
+                                    <option value="" disabled>Select anonymous ID</option>
+                                    {assignmentOptions.victims.map((victim) => (
+                                        <option key={victim.user_id} value={victim.user_id}>{victim.anonymous_user_id}</option>
+                                    ))}
+                                </select>
+                            </label>
+                            <label className="text-xs font-bold text-charcoal">
+                                Verified doctor
+                                <select
+                                    value={selectedDoctorId}
+                                    onChange={(event) => setSelectedDoctorId(event.target.value)}
+                                    required
+                                    className="mt-1 w-full bg-sand border border-sand-border rounded-input p-3 text-sm font-normal"
+                                >
+                                    <option value="" disabled>Select doctor</option>
+                                    {assignmentOptions.doctors.map((doctor) => (
+                                        <option key={doctor.user_id} value={doctor.user_id}>
+                                            {doctor.display_name || 'Verified doctor'}{doctor.specialization ? ` — ${doctor.specialization}` : ''}
+                                        </option>
+                                    ))}
+                                </select>
+                            </label>
+                            <button
+                                type="submit"
+                                disabled={isAssigning || !selectedVictimId || !selectedDoctorId}
+                                className="w-fit bg-terracotta hover:bg-terracotta-hover disabled:opacity-50 text-white text-xs font-bold py-2.5 px-5 rounded-pill md:col-span-2"
+                            >
+                                {isAssigning ? 'Saving assignment...' : 'Assign victim'}
+                            </button>
+                        </form>
+                    )}
+                </section>
 
                 <section className="space-y-4">
                     {isLoading ? (

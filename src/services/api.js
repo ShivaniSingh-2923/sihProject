@@ -45,6 +45,7 @@ export const createAdminSupportAssignment = ({ supportUserId, victimUserId }) =>
     method: 'POST',
     body: JSON.stringify({ support_user_id: supportUserId, victim_user_id: victimUserId })
 });
+export const getAdminSupportAssignmentOptions = () => request('/admin/support-assignment-options');
 export const getSupportCases = () => request('/support/cases');
 export const getSupportCase = (victimUserId) => request(`/support/cases/${victimUserId}`);
 export const getSupportRecommendation = (victimUserId, alertId) => request(`/support/cases/${victimUserId}/alerts/${alertId}/recommendation`);

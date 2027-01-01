@@ -410,6 +410,23 @@ app.post('/api/admin/support-assignments', requireUser, roleGuard('ADMIN'), (req
   if (result.error) return response.status(404).json({ error: result.error });
   return response.status(result.created ? 201 : 200).json({ assignment: serializeAssignment(result.assignment), created: result.created });
 });
+app.get('/api/admin/support-assignment-options', requireUser, roleGuard('ADMIN'), (_request, response) => {
+  const victims = db.prepare(`
+    SELECT u.id AS user_id, vp.anonymous_user_id
+    FROM users u
+    JOIN victim_profiles vp ON vp.user_id = u.id
+    WHERE u.role = 'VICTIM' AND u.is_active = 1
+    ORDER BY vp.anonymous_user_id ASC
+  `).all();
+  const doctors = db.prepare(`
+    SELECT u.id AS user_id, u.display_name, dp.specialization
+    FROM users u
+    JOIN doctor_profiles dp ON dp.user_id = u.id
+    WHERE u.role = 'DOCTOR' AND u.is_active = 1 AND dp.verification_status = 'VERIFIED'
+    ORDER BY u.display_name COLLATE NOCASE ASC, u.id ASC
+  `).all();
+  return response.json({ victims, doctors });
+});
 app.post('/api/support/assignments', requireUser, verifiedSupportGuard, (_request, response) => {
   return response.status(403).json({ error: 'Support assignments must be created by an administrator.' });
 });

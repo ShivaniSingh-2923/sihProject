@@ -279,6 +279,22 @@ test('only admins can review verification documents and decisions gate support a
   const pendingDoctor = await signup('DOCTOR', `pending-review-${Date.now()}`);
   const adminHeaders = { Authorization: `Bearer ${adminLogin.body.token}` };
   const pendingHeaders = { Authorization: `Bearer ${pendingDoctor.token}` };
+  const inactiveVictim = await signup('VICTIM', `inactive-option-${Date.now()}`);
+  const inactiveVictimDatabase = new Database(databasePath);
+  inactiveVictimDatabase.prepare('UPDATE users SET is_active = 0 WHERE id = ?').run(inactiveVictim.user.id);
+  inactiveVictimDatabase.close();
+
+  const deniedDoctorOptions = await request('/admin/support-assignment-options', { headers: pendingHeaders });
+  assert.equal(deniedDoctorOptions.response.status, 403);
+  const deniedVictimOptions = await request('/admin/support-assignment-options', { headers: { Authorization: `Bearer ${victim.token}` } });
+  assert.equal(deniedVictimOptions.response.status, 403);
+  const initialAssignmentOptions = await request('/admin/support-assignment-options', { headers: adminHeaders });
+  assert.equal(initialAssignmentOptions.response.status, 200);
+  const victimOption = initialAssignmentOptions.body.victims.find((item) => item.user_id === victim.user.id);
+  assert.ok(victimOption);
+  assert.deepEqual(Object.keys(victimOption).sort(), ['anonymous_user_id', 'user_id']);
+  assert.equal(initialAssignmentOptions.body.victims.some((item) => item.user_id === inactiveVictim.user.id), false);
+  assert.equal(initialAssignmentOptions.body.doctors.some((item) => item.user_id === pendingDoctor.user.id), false);
 
   const uploadDocument = async (doctor) => {
     const form = new FormData();
@@ -319,6 +335,10 @@ test('only admins can review verification documents and decisions gate support a
 
   const approve = await jsonRequest(`/admin/verification-applications/${pendingDoctor.user.id}/review`, { status: 'VERIFIED', note: 'Credentials checked.' }, adminLogin.body.token);
   assert.equal(approve.response.status, 200);
+  const verifiedAssignmentOptions = await request('/admin/support-assignment-options', { headers: adminHeaders });
+  const doctorOption = verifiedAssignmentOptions.body.doctors.find((item) => item.user_id === pendingDoctor.user.id);
+  assert.ok(doctorOption);
+  assert.deepEqual(Object.keys(doctorOption).sort(), ['display_name', 'specialization', 'user_id']);
   const deniedSelfAssignment = await jsonRequest('/support/assignments', { victim_user_id: victim.user.id }, pendingDoctor.token);
   assert.equal(deniedSelfAssignment.response.status, 403);
   const deniedAdminAssignment = await jsonRequest('/admin/support-assignments', {
