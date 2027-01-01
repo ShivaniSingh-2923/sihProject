@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -101,13 +102,16 @@ test.before(async () => {
 
   serverProcess = spawn('node', ['server/index.js'], {
     cwd: root,
-    env: { ...process.env, GROQ_API_KEY: '', AUTH_LOGIN_RATE_LIMIT: '100', AUTH_SIGNUP_RATE_LIMIT: '100', PATH: `C:\\Program Files\\nodejs;${process.env.PATH || ''}`, PORT: String(port), DATA_DIR: temporaryDirectory, UPLOAD_DIR: path.join(temporaryDirectory, 'uploads') },
+    env: { ...process.env, GROQ_API_KEY: '', AUTH_LOGIN_RATE_LIMIT: '100', AUTH_SIGNUP_RATE_LIMIT: '100', SESSION_IDLE_TIMEOUT_MINUTES: '10', PATH: `C:\\Program Files\\nodejs;${process.env.PATH || ''}`, PORT: String(port), DATA_DIR: temporaryDirectory, UPLOAD_DIR: path.join(temporaryDirectory, 'uploads') },
     stdio: ['ignore', 'pipe', 'pipe']
   });
   await waitForServer(serverProcess);
   const migratedDatabase = new Database(databasePath);
   assert.equal(migratedDatabase.prepare('SELECT role FROM users WHERE id = 1').get().role, 'VICTIM');
-  assert.equal(migratedDatabase.prepare('SELECT user_id FROM sessions WHERE token_hash = ?').get('legacy-session').user_id, 1);
+  const legacySession = migratedDatabase.prepare('SELECT user_id, last_activity_at, expires_at FROM sessions WHERE token_hash = ?').get('legacy-session');
+  assert.equal(legacySession.user_id, 1);
+  assert.ok(legacySession.last_activity_at);
+  assert.ok(Date.parse(legacySession.expires_at) > Date.now() + 9 * 60 * 1000);
   assert.deepEqual(migratedDatabase.pragma('foreign_key_check'), []);
   migratedDatabase.close();
 });
@@ -120,6 +124,50 @@ test.after(async () => {
     });
   }
   fs.rmSync(temporaryDirectory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+});
+
+test('authenticated activity refreshes the idle expiry and expired sessions are rejected', async () => {
+  const session = await signup('VICTIM', `idle-session-${Date.now()}`);
+  const tokenHash = crypto.createHash('sha256').update(session.token).digest('hex');
+  const database = new Database(databasePath);
+
+  const initialExpiry = Date.parse(database.prepare('SELECT expires_at FROM sessions WHERE token_hash = ?').get(tokenHash).expires_at);
+  assert.ok(initialExpiry > Date.now() + 9 * 60 * 1000);
+  assert.ok(initialExpiry <= Date.now() + 10 * 60 * 1000);
+
+  const nearExpiry = new Date(Date.now() + 30_000).toISOString();
+  database.prepare('UPDATE sessions SET expires_at = ? WHERE token_hash = ?').run(nearExpiry, tokenHash);
+  const authenticatedRequest = await request('/profile', { headers: { Authorization: `Bearer ${session.token}` } });
+  assert.equal(authenticatedRequest.response.status, 200);
+  const refreshedExpiry = Date.parse(database.prepare('SELECT expires_at FROM sessions WHERE token_hash = ?').get(tokenHash).expires_at);
+  assert.ok(refreshedExpiry > Date.now() + 9 * 60 * 1000);
+
+  const expiredAt = new Date(Date.now() - 1000).toISOString();
+  database.prepare('UPDATE sessions SET expires_at = ? WHERE token_hash = ?').run(expiredAt, tokenHash);
+  const expiredRequest = await request('/profile', { headers: { Authorization: `Bearer ${session.token}` } });
+  assert.equal(expiredRequest.response.status, 401);
+  assert.equal(database.prepare('SELECT expires_at FROM sessions WHERE token_hash = ?').get(tokenHash).expires_at, expiredAt);
+  database.close();
+});
+
+test('logout revokes only the current server session', async () => {
+  const loggedOut = await signup('VICTIM', `logout-session-${Date.now()}`);
+  const stillActive = await signup('VICTIM', `other-session-${Date.now()}`);
+  const tokenHash = crypto.createHash('sha256').update(loggedOut.token).digest('hex');
+
+  const logoutResponse = await request('/auth/logout', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${loggedOut.token}` }
+  });
+  assert.equal(logoutResponse.response.status, 204);
+  const revokedProfile = await request('/profile', { headers: { Authorization: `Bearer ${loggedOut.token}` } });
+  assert.equal(revokedProfile.response.status, 401);
+  const activeProfile = await request('/profile', { headers: { Authorization: `Bearer ${stillActive.token}` } });
+  assert.equal(activeProfile.response.status, 200);
+
+  const database = new Database(databasePath);
+  assert.equal(database.prepare('SELECT 1 FROM sessions WHERE token_hash = ?').get(tokenHash), undefined);
+  database.close();
 });
 
 test('qualifying check-in creates an alert immediately and support can see it', async () => {
@@ -232,6 +280,37 @@ test('journal entries are isolated to the owning victim and inaccessible to supp
 test('Doctor sessions page contains no fabricated session data', () => {
   const sessionsPage = fs.readFileSync(path.join(root, 'src/pages/DoctorSessionsPage.jsx'), 'utf8');
   assert.doesNotMatch(sessionsPage, /#SA-8492|Thank you Doctor|Type a clinical response|Connected/);
+});
+
+test('session expiry redirects to role login pages with a clear message', () => {
+  for (const page of ['VictimLoginPage.jsx', 'DoctorLoginPage.jsx', 'AdminLoginPage.jsx']) {
+    const source = fs.readFileSync(path.join(root, 'src/pages', page), 'utf8');
+    assert.match(source, /sessionExpiredMessage/);
+    assert.match(source, /role="status"/);
+  }
+  const api = fs.readFileSync(path.join(root, 'src/services/api.js'), 'utf8');
+  assert.match(api, /safehaven:session-expired/);
+});
+
+test('unsaved journal text stays in App memory and is not written to browser storage', () => {
+  const app = fs.readFileSync(path.join(root, 'src/App.jsx'), 'utf8');
+  const journal = fs.readFileSync(path.join(root, 'src/pages/VictimJournalPage.jsx'), 'utf8');
+  assert.match(app, /useState\(\{ title: '', body: '' \}\)/);
+  assert.match(app, /<VictimJournalPage draft=\{journalDraft\} onDraftChange=\{updateJournalDraft\} \/>/);
+  assert.match(journal, /value=\{draft\.title\}/);
+  assert.match(journal, /value=\{draft\.body\}/);
+  assert.match(journal, /onDraftChange\(\{ title: '', body: '' \}\)/);
+  assert.doesNotMatch(`${app}\n${journal}`, /localStorage|sessionStorage/);
+});
+
+test('Quick Exit starts session revocation before redirecting without waiting', () => {
+  const sosModal = fs.readFileSync(path.join(root, 'src/components/SOSModal.jsx'), 'utf8');
+  const quickExitHandler = sosModal.match(/const handleQuickExit = \(\) => \{([\s\S]*?)\n    \};/);
+  assert.ok(quickExitHandler);
+  assert.match(quickExitHandler[1], /revokeCurrentSession\(\)/);
+  assert.match(quickExitHandler[1], /window\.location\.replace/);
+  assert.doesNotMatch(quickExitHandler[1], /\bawait\b/);
+  assert.ok(quickExitHandler[1].indexOf('revokeCurrentSession') < quickExitHandler[1].indexOf('window.location.replace'));
 });
 
 test('Saarthi returns app-owned crisis support for risk language before Groq availability', async () => {

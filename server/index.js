@@ -39,6 +39,11 @@ const signupRateLimiter = createAuthRateLimiter({
   limit: positiveInteger(process.env.AUTH_SIGNUP_RATE_LIMIT, 5),
   message: 'Too many account creation attempts. Please try again later.'
 });
+const sessionIdleTimeoutMinutes = positiveInteger(process.env.SESSION_IDLE_TIMEOUT_MINUTES, 10);
+const migratedSessionActivityAt = now();
+const migratedSessionExpiresAt = new Date(Date.now() + sessionIdleTimeoutMinutes * 60 * 1000).toISOString();
+db.prepare('UPDATE sessions SET last_activity_at = ?, expires_at = ? WHERE last_activity_at IS NULL')
+  .run(migratedSessionActivityAt, migratedSessionExpiresAt);
 fs.mkdirSync(uploadDirectory, { recursive: true });
 
 app.use(cors({ origin: allowedOrigin }));
@@ -70,8 +75,8 @@ const passwordMatches = (password, stored) => new Promise((resolve, reject) => {
 const createSession = (userId) => {
   const token = crypto.randomBytes(32).toString('hex');
   const createdAt = now();
-  const expiresAt = new Date(Date.now() + 1000 * 60 * 60 * 24 * 30).toISOString();
-  db.prepare('INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)').run(hash(token), userId, createdAt, expiresAt);
+  const expiresAt = new Date(Date.now() + sessionIdleTimeoutMinutes * 60 * 1000).toISOString();
+  db.prepare('INSERT INTO sessions (token_hash, user_id, created_at, last_activity_at, expires_at) VALUES (?, ?, ?, ?, ?)').run(hash(token), userId, createdAt, createdAt, expiresAt);
   return token;
 };
 const serializeUser = (user) => ({
@@ -84,12 +89,19 @@ const serializeUser = (user) => ({
 const getUser = (request) => {
   const authorization = request.get('authorization') || '';
   if (!authorization.startsWith('Bearer ')) return null;
-  return db.prepare(`
+  const tokenHash = hash(authorization.slice(7));
+  const user = db.prepare(`
     SELECT u.*, dp.verification_status AS doctor_verification_status
     FROM users u JOIN sessions s ON s.user_id = u.id
     LEFT JOIN doctor_profiles dp ON dp.user_id = u.id
     WHERE s.token_hash = ? AND s.expires_at > ? AND u.is_active = 1
-  `).get(hash(authorization.slice(7)), now()) || null;
+  `).get(tokenHash, now()) || null;
+  if (user) {
+    const lastActivityAt = now();
+    const expiresAt = new Date(Date.now() + sessionIdleTimeoutMinutes * 60 * 1000).toISOString();
+    db.prepare('UPDATE sessions SET last_activity_at = ?, expires_at = ? WHERE token_hash = ?').run(lastActivityAt, expiresAt, tokenHash);
+  }
+  return user;
 };
 const requireUser = (request, response, next) => {
   const user = getUser(request);

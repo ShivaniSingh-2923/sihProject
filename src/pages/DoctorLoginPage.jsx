@@ -1,14 +1,21 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import TopBar from '../components/TopBar.jsx';
 import GlobalFooter from '../components/GlobalFooter.jsx';
 
 const DoctorLoginPage = ({ onAuth }) => {
-    const [isSignup, setIsSignup] = useState(true);
+    const location = useLocation();
+    const sessionExpiredMessage = location.state?.sessionExpiredMessage;
+    const [isSignup, setIsSignup] = useState(!sessionExpiredMessage);
     const [name, setName] = useState('');
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [error, setError] = useState('');
     const [isSubmitting, setIsSubmitting] = useState(false);
+
+    useEffect(() => {
+        if (sessionExpiredMessage) setIsSignup(false);
+    }, [sessionExpiredMessage]);
 
     const handleSubmit = async (e) => {
         e.preventDefault();
@@ -65,6 +72,7 @@ const DoctorLoginPage = ({ onAuth }) => {
                             />
                         </div>
 
+                        {sessionExpiredMessage && <p className="text-xs text-terracotta font-bold" role="status">{sessionExpiredMessage}</p>}
                         {error && <p className="text-xs text-terracotta font-bold" role="alert">{error}</p>}
                         <button
                             type="submit"

@@ -1,8 +1,11 @@
 import { useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import TopBar from '../components/TopBar.jsx';
 import GlobalFooter from '../components/GlobalFooter.jsx';
 
 const AdminLoginPage = ({ onLogin }) => {
+    const location = useLocation();
+    const sessionExpiredMessage = location.state?.sessionExpiredMessage;
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [error, setError] = useState('');
@@ -51,6 +54,7 @@ const AdminLoginPage = ({ onLogin }) => {
                                 className="mt-1 w-full bg-sand px-4 py-3 rounded-input text-sm border border-sand-border focus:outline-none focus:border-terracotta"
                             />
                         </label>
+                        {sessionExpiredMessage && <p className="text-xs text-terracotta font-bold" role="status">{sessionExpiredMessage}</p>}
                         {error && <p className="text-xs text-terracotta font-bold" role="alert">{error}</p>}
                         <button
                             type="submit"

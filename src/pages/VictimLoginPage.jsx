@@ -1,13 +1,20 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import TopBar from '../components/TopBar.jsx';
 import GlobalFooter from '../components/GlobalFooter.jsx';
 
 const VictimLoginPage = ({ onAuth }) => {
-    const [isSignup, setIsSignup] = useState(true);
+    const location = useLocation();
+    const sessionExpiredMessage = location.state?.sessionExpiredMessage;
+    const [isSignup, setIsSignup] = useState(!sessionExpiredMessage);
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [error, setError] = useState('');
     const [isSubmitting, setIsSubmitting] = useState(false);
+
+    useEffect(() => {
+        if (sessionExpiredMessage) setIsSignup(false);
+    }, [sessionExpiredMessage]);
 
     const handleSubmit = async (event) => {
         event.preventDefault();
@@ -47,6 +54,7 @@ const VictimLoginPage = ({ onAuth }) => {
                             <input type="password" minLength="8" value={password} onChange={(event) => setPassword(event.target.value)} required className="w-full bg-sand px-4 py-3 rounded-input text-sm text-charcoal border border-sand-border focus:outline-none focus:border-terracotta" />
                         </div>
 
+                        {sessionExpiredMessage && <p className="text-xs text-terracotta font-bold" role="status">{sessionExpiredMessage}</p>}
                         {error && <p className="text-xs text-terracotta font-bold" role="alert">{error}</p>}
                         <button type="submit" disabled={isSubmitting} className="w-full bg-terracotta hover:bg-terracotta-hover disabled:opacity-60 text-white font-bold py-3.5 rounded-pill shadow-paper transition-all">
                             {isSubmitting ? 'Connecting...' : isSignup ? 'Create Account & Continue' : 'Log In & Continue'}

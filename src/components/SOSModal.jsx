@@ -1,13 +1,13 @@
 import { useState, useEffect } from 'react';
 import { CRISIS_CONTACTS } from '../../shared/crisisContacts.js';
+import { revokeCurrentSession } from '../services/api.js';
 
 const SOSModal = ({ isOpen, onClose }) => {
     const [breatheState, setBreatheState] = useState("Inhale (4s)");
     const [breatheTimer, setBreatheTimer] = useState(4);
 
     const handleQuickExit = () => {
-        localStorage.removeItem('safehaven_token');
-        localStorage.removeItem('safehaven_user');
+        void revokeCurrentSession().catch(() => {});
         window.location.replace('https://weather.com');
     };
 

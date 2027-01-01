@@ -34,6 +34,9 @@ assets. Set `PORT`, `CLIENT_ORIGIN`, `DATA_DIR`, or `UPLOAD_DIR` to change the
 defaults. Sign-in and signup are rate-limited per client IP to 10 and 5 attempts
 per 15 minutes respectively; `AUTH_LOGIN_RATE_LIMIT` and
 `AUTH_SIGNUP_RATE_LIMIT` can override those limits.
+Authenticated sessions expire after 10 minutes without activity and are
+extended by authenticated API requests. Set `SESSION_IDLE_TIMEOUT_MINUTES` to
+change the idle timeout.
 
 ## Administrator bootstrap and verification
 

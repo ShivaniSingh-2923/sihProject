@@ -1,11 +1,18 @@
+import { shouldRedirectForExpiredSession } from './sessionExpiry.js';
+
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:4000/api';
+let hasNotifiedSessionExpiry = false;
 
 const request = async (path, options = {}) => {
     const headers = { ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), ...options.headers };
     const token = localStorage.getItem('safehaven_token');
+    const pagePath = window.location.pathname;
     if (token) headers.Authorization = `Bearer ${token}`;
     const response = await fetch(`${API_URL}${path}`, { ...options, headers });
     if (!response.ok) {
+        if (shouldRedirectForExpiredSession({ status: response.status, token, path })) {
+            notifySessionExpired(pagePath);
+        }
         const body = await response.json().catch(() => ({}));
         throw new Error(body.error || 'Something went wrong. Please try again.');
     }
@@ -13,9 +20,39 @@ const request = async (path, options = {}) => {
 };
 
 const saveSession = (payload) => {
+    hasNotifiedSessionExpiry = false;
     localStorage.setItem('safehaven_token', payload.token);
     localStorage.setItem('safehaven_user', JSON.stringify(payload.user));
     return payload;
+};
+
+const clearLocalSession = () => {
+    localStorage.removeItem('safehaven_token');
+    localStorage.removeItem('safehaven_user');
+};
+
+const notifySessionExpired = (path) => {
+    if (hasNotifiedSessionExpiry) return;
+    hasNotifiedSessionExpiry = true;
+    let role = null;
+    try {
+        role = JSON.parse(localStorage.getItem('safehaven_user') || 'null')?.role || null;
+    } catch {
+        role = null;
+    }
+    clearLocalSession();
+    window.dispatchEvent(new CustomEvent('safehaven:session-expired', { detail: { role, path } }));
+};
+
+const revokeSession = (token, keepalive = false) => {
+    if (!token) return Promise.resolve();
+    return fetch(`${API_URL}/auth/logout`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        keepalive
+    }).then((response) => {
+        if (!response.ok && response.status !== 401) throw new Error('Unable to revoke the server session.');
+    });
 };
 
 export const signup = async (details) => saveSession(await request('/auth/signup', { method: 'POST', body: JSON.stringify(details) }));
@@ -60,18 +97,34 @@ export const reviewAdminVerificationApplication = (userId, status, note) => requ
 export const getAdminVerificationDocument = async (documentId) => {
     const headers = {};
     const token = localStorage.getItem('safehaven_token');
+    const pagePath = window.location.pathname;
     if (token) headers.Authorization = `Bearer ${token}`;
     const response = await fetch(`${API_URL}/admin/verification-documents/${documentId}`, { headers });
     if (!response.ok) {
+        if (shouldRedirectForExpiredSession({ status: response.status, token, path: `/admin/verification-documents/${documentId}` })) {
+            notifySessionExpired(pagePath);
+        }
         const body = await response.json().catch(() => ({}));
         throw new Error(body.error || 'Unable to load verification document.');
     }
     return response.blob();
 };
 export const logout = async () => {
-    await request('/auth/logout', { method: 'POST' }).catch(() => null);
-    localStorage.removeItem('safehaven_token');
-    localStorage.removeItem('safehaven_user');
+    const token = localStorage.getItem('safehaven_token');
+    hasNotifiedSessionExpiry = true;
+    clearLocalSession();
+    try {
+        await revokeSession(token);
+    } catch {
+        // Local logout must still complete if the server is unreachable.
+    }
+};
+
+export const revokeCurrentSession = () => {
+    const token = localStorage.getItem('safehaven_token');
+    hasNotifiedSessionExpiry = true;
+    clearLocalSession();
+    return revokeSession(token, true);
 };
 
 export const sendSaarthiMessage = (message) => request('/saarthi/chat', { method: 'POST', body: JSON.stringify({ message }) });

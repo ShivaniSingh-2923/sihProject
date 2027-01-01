@@ -3,14 +3,12 @@ import { createVictimJournalEntry, deleteVictimJournalEntry, getVictimJournalEnt
 
 const formatDate = (value) => new Date(value).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
 
-const VictimJournalPage = () => {
+const VictimJournalPage = ({ draft, onDraftChange }) => {
     const [entries, setEntries] = useState([]);
     const [isLoading, setIsLoading] = useState(true);
     const [isSaving, setIsSaving] = useState(false);
     const [deletingId, setDeletingId] = useState(null);
     const [error, setError] = useState('');
-    const [title, setTitle] = useState('');
-    const [body, setBody] = useState('');
     const [showSuccess, setShowSuccess] = useState(false);
 
     const loadEntries = async () => {
@@ -31,15 +29,14 @@ const VictimJournalPage = () => {
 
     const handleSave = async (event) => {
         event.preventDefault();
-        if (!body.trim()) return;
+        if (!draft.body.trim()) return;
 
         setIsSaving(true);
         setError('');
         try {
-            const payload = await createVictimJournalEntry({ title, body });
+            const payload = await createVictimJournalEntry({ title: draft.title, body: draft.body });
             setEntries((current) => [payload.entry, ...current]);
-            setTitle('');
-            setBody('');
+            onDraftChange({ title: '', body: '' });
             setShowSuccess(true);
             setTimeout(() => setShowSuccess(false), 3000);
         } catch (saveError) {
@@ -85,25 +82,25 @@ const VictimJournalPage = () => {
                 <form onSubmit={handleSave} className="space-y-4">
                     <input
                         type="text"
-                        value={title}
-                        onChange={(event) => setTitle(event.target.value)}
+                        value={draft.title}
+                        onChange={(event) => onDraftChange({ title: event.target.value })}
                         maxLength={200}
                         placeholder="Entry Title (Optional)..."
                         className="w-full bg-sand px-4 py-3 rounded-input text-sm text-charcoal border border-sand-border focus:outline-none focus:border-terracotta"
                     />
                     <textarea
-                        value={body}
-                        onChange={(event) => setBody(event.target.value)}
+                        value={draft.body}
+                        onChange={(event) => onDraftChange({ body: event.target.value })}
                         maxLength={10000}
                         rows="4"
                         placeholder="Write your thoughts here..."
                         className="w-full bg-sand p-4 rounded-input text-sm text-charcoal border border-sand-border focus:outline-none focus:border-terracotta"
                     ></textarea>
                     <div className="flex justify-between items-center">
-                        <span className="text-[11px] text-charcoal-muted">{body.length}/10000 characters</span>
+                        <span className="text-[11px] text-charcoal-muted">{draft.body.length}/10000 characters</span>
                         <button
                             type="submit"
-                            disabled={!body.trim() || isSaving}
+                            disabled={!draft.body.trim() || isSaving}
                             className="bg-terracotta hover:bg-terracotta-hover disabled:opacity-50 text-white font-bold text-xs px-6 py-3 rounded-pill transition-all"
                         >
                             {isSaving ? 'Saving...' : 'Save Entry'}

@@ -68,6 +68,7 @@ db.exec(`
     token_hash TEXT PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     created_at TEXT NOT NULL,
+    last_activity_at TEXT NOT NULL,
     expires_at TEXT NOT NULL
   );
   CREATE TABLE IF NOT EXISTS checkins (
@@ -166,6 +167,9 @@ db.exec(`
     updated_at TEXT NOT NULL
   );
 `);
+
+const sessionColumns = db.prepare('PRAGMA table_info(sessions)').all().map((column) => column.name);
+if (!sessionColumns.includes('last_activity_at')) db.exec('ALTER TABLE sessions ADD COLUMN last_activity_at TEXT');
 
 const usersTableSql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'").get()?.sql || '';
 if (!usersTableSql.includes("'ADMIN'")) {
